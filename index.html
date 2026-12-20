@@ -13,6 +13,7 @@
     })();
   </script>
   <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
 </head>
 <body>
   <section class="login-wrap" id="loginView">
@@ -59,11 +60,16 @@
     </aside>
 
     <main>
+      <!-- Regular data / chart panel -->
       <section class="card" id="panel" role="tabpanel">
         <h1 id="panelTitle">Bezig met laden...</h1>
         <p id="panelBody" class="status">Even geduld.</p>
+        <div class="chart-wrap" id="chartWrap" hidden>
+          <canvas id="chartCanvas" aria-label="Prijslijn"></canvas>
+        </div>
       </section>
 
+      <!-- Admin panel (shown via Admin tab) -->
       <section class="card admin-card" id="adminSection" hidden>
         <div class="admin-header">
           <h2>Adminbeheer</h2>
@@ -74,7 +80,8 @@
         </p>
 
         <div class="admin-block">
-          <h3>Tabbladen (array)</h3>
+          <h3>Tabbladen (naam + prijsreeks)</h3>
+          <p class="status">Elke rij: naam en data als kommagescheiden getallen (volgorde blijft behouden).</p>
           <div class="admin-list" id="tabsEditorList"></div>
           <div class="admin-actions">
             <button class="theme-btn" id="addTabBtn" type="button">+ Tabblad</button>

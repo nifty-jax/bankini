@@ -163,6 +163,13 @@ aside {
   font-weight: 600;
 }
 
+.tab.admin-tab {
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  border-radius: 0 0 8px 8px;
+}
+
 .sidebar-footer {
   margin-top: auto;
   display: flex;
@@ -211,7 +218,7 @@ main {
 }
 
 .admin-card {
-  margin-top: 20px;
+  margin-top: 0;
 }
 
 .admin-header,
@@ -245,8 +252,14 @@ main {
 
 .admin-row {
   display: grid;
-  grid-template-columns: 1fr auto auto auto;
+  grid-template-columns: 1fr 1.4fr auto auto auto;
   gap: 8px;
+  align-items: center;
+}
+
+.admin-row .data-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85rem;
 }
 
 .user-add-row {
@@ -278,6 +291,19 @@ main {
   font-size: 0.9rem;
 }
 
+.chart-wrap {
+  margin-top: 16px;
+  position: relative;
+  width: 100%;
+  max-width: 800px;
+  height: 320px;
+}
+
+.chart-wrap canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
 @media (max-width: 720px) {
   .app-shell {
     grid-template-columns: 1fr;
@@ -291,5 +317,13 @@ main {
   .user-add-row,
   .user-row {
     grid-template-columns: 1fr;
+  }
+
+  .admin-row {
+    grid-template-columns: 1fr;
+  }
+
+  .chart-wrap {
+    height: 260px;
   }
 }

@@ -11,6 +11,8 @@ const USERS_CACHE_KEY = `jsonbin_users_${USERS_BIN_ID}`;
 const THEME_KEY = "dashboard_theme";
 const SESSION_KEY = `dashboard_session_${TABS_BIN_ID}`;
 
+const ADMIN_TAB_ID = "__admin__";
+
 const loginView = document.getElementById("loginView");
 const dashboardView = document.getElementById("dashboardView");
 const loginForm = document.getElementById("loginForm");
@@ -25,6 +27,8 @@ const logoutBtn = document.getElementById("logoutBtn");
 const tabsEl = document.getElementById("tabs");
 const titleEl = document.getElementById("panelTitle");
 const bodyEl = document.getElementById("panelBody");
+const chartWrap = document.getElementById("chartWrap");
+const chartCanvas = document.getElementById("chartCanvas");
 const statusEl = document.getElementById("status");
 const panelEl = document.getElementById("panel");
 const refreshBtn = document.getElementById("refreshBtn");
@@ -44,12 +48,17 @@ const usersListEl = document.getElementById("usersList");
 const saveUsersBtn = document.getElementById("saveUsersBtn");
 const usersAdminStatus = document.getElementById("usersAdminStatus");
 
+/** @type {{ name: string, data: number[] }[]} */
 let items = [];
+/** @type {{ name: string, dataText: string }[]} */
 let draftTabs = [];
 let users = [];
+/** activeIndex: number for data tabs, or ADMIN_TAB_ID for admin */
 let activeIndex = 0;
 let currentSession = null;
 let memoryWriteKey = "";
+/** @type {Chart | null} */
+let priceChart = null;
 
 function fromBase64(b64) {
   const binary = atob(b64);
@@ -131,6 +140,9 @@ function toggleTheme() {
   document.documentElement.dataset.theme = next;
   localStorage.setItem(THEME_KEY, next);
   syncThemeButtons();
+  if (priceChart && activeIndex !== ADMIN_TAB_ID) {
+    renderPanel();
+  }
 }
 
 function getSession() {
@@ -148,6 +160,7 @@ function getSession() {
 function showLogin(message = "") {
   dashboardView.hidden = true;
   loginView.hidden = false;
+  destroyChart();
   syncPasscodeField();
   if (message) {
     loginError.textContent = message;
@@ -175,6 +188,45 @@ function extractUsers(payload) {
       username: u.username.trim().toLowerCase(),
       active: u.active !== false
     }));
+}
+
+/**
+ * Normalize any stored tab shape to { name, data: number[] }.
+ * Supports legacy string / {title,description} and new {name,data}.
+ */
+function normalizeItem(item, index) {
+  if (typeof item === "string") {
+    return { name: item, data: [] };
+  }
+  if (item && typeof item === "object") {
+    const name = String(
+      item.name ?? item.title ?? item.label ?? `Tab ${index + 1}`
+    ).trim() || `Tab ${index + 1}`;
+
+    let data = [];
+    if (Array.isArray(item.data)) {
+      data = item.data
+        .map((v) => Number(v))
+        .filter((n) => Number.isFinite(n));
+    }
+
+    return { name, data };
+  }
+  return { name: `Tab ${index + 1}`, data: [] };
+}
+
+function parseDataText(text) {
+  if (!text || typeof text !== "string") return [];
+  return text
+    .split(/[,;\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => Number(s.replace(",", ".")))
+    .filter((n) => Number.isFinite(n));
+}
+
+function dataToText(arr) {
+  return Array.isArray(arr) ? arr.join(", ") : "";
 }
 
 async function fetchBin(binId, cacheKey, forceRefresh = false) {
@@ -227,42 +279,143 @@ async function putBin(binId, cacheKey, bodyData) {
   return payload;
 }
 
-function normalizeItem(item, index) {
-  if (typeof item === "string") return { title: item, description: "" };
-  if (item && typeof item === "object") {
-    return {
-      title: String(item.title ?? item.name ?? item.label ?? `Tab ${index + 1}`),
-      description: String(item.description ?? item.body ?? "")
-    };
+function destroyChart() {
+  if (priceChart) {
+    priceChart.destroy();
+    priceChart = null;
   }
-  return { title: `Tab ${index + 1}`, description: "" };
+}
+
+function getChartColors() {
+  const isDark = document.documentElement.dataset.theme === "dark";
+  return {
+    line: isDark ? "#60a5fa" : "#1d4ed8",
+    fill: isDark ? "rgba(96, 165, 250, 0.18)" : "rgba(29, 78, 216, 0.12)",
+    grid: isDark ? "rgba(154, 164, 184, 0.2)" : "rgba(92, 98, 112, 0.15)",
+    text: isDark ? "#9aa4b8" : "#5c6270"
+  };
+}
+
+function renderChart(item) {
+  destroyChart();
+
+  if (!window.Chart || !chartCanvas) {
+    chartWrap.hidden = true;
+    bodyEl.textContent = "Chart.js kon niet geladen worden.";
+    return;
+  }
+
+  const data = item.data || [];
+  if (!data.length) {
+    chartWrap.hidden = true;
+    bodyEl.textContent = "Geen prijsdata voor dit tabblad.";
+    return;
+  }
+
+  bodyEl.textContent = `${data.length} datapunt${data.length === 1 ? "" : "en"}`;
+  chartWrap.hidden = false;
+
+  const labels = data.map((_, i) => String(i + 1));
+  const colors = getChartColors();
+
+  priceChart = new Chart(chartCanvas, {
+    type: "line",
+    data: {
+      labels,
+      datasets: [
+        {
+          label: item.name,
+          data,
+          borderColor: colors.line,
+          backgroundColor: colors.fill,
+          fill: true,
+          tension: 0.25,
+          pointRadius: 3,
+          pointHoverRadius: 5,
+          borderWidth: 2
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label(ctx) {
+              const v = ctx.parsed.y;
+              return Number.isFinite(v) ? ` ${v}` : "";
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          title: { display: true, text: "Volgorde", color: colors.text },
+          ticks: { color: colors.text },
+          grid: { color: colors.grid }
+        },
+        y: {
+          title: { display: true, text: "Prijs", color: colors.text },
+          ticks: { color: colors.text },
+          grid: { color: colors.grid },
+          beginAtZero: false
+        }
+      }
+    }
+  });
+}
+
+function showAdminView() {
+  destroyChart();
+  panelEl.hidden = true;
+  adminSection.hidden = false;
+  renderTabsEditor();
+  renderUsersList();
+  syncKeyStatus();
+}
+
+function showDataView() {
+  adminSection.hidden = true;
+  panelEl.hidden = false;
 }
 
 function renderPanel() {
   const oldError = panelEl.querySelector(".error");
   if (oldError) oldError.remove();
 
-  if (!items.length) {
-    titleEl.textContent = "Geen tabbladen gevonden";
-    bodyEl.textContent = "Voeg waarden toe aan de array in je JSONBin.";
+  if (activeIndex === ADMIN_TAB_ID) {
+    showAdminView();
     return;
   }
 
-  const current = normalizeItem(items[activeIndex] ?? items[0], activeIndex);
-  titleEl.textContent = current.title;
-  bodyEl.textContent = current.description || `Actief tabblad: ${current.title}`;
+  showDataView();
+
+  if (!items.length) {
+    titleEl.textContent = "Geen tabbladen gevonden";
+    bodyEl.textContent = "Voeg waarden toe aan de array in je JSONBin.";
+    chartWrap.hidden = true;
+    destroyChart();
+    return;
+  }
+
+  const idx = typeof activeIndex === "number" ? activeIndex : 0;
+  const current = items[idx] ?? items[0];
+  titleEl.textContent = current.name;
+  renderChart(current);
 }
 
 function renderTabs() {
   tabsEl.innerHTML = "";
-  items.forEach((rawItem, index) => {
-    const item = normalizeItem(rawItem, index);
+
+  items.forEach((item, index) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "tab";
     btn.role = "tab";
-    btn.textContent = item.title;
-    btn.setAttribute("aria-selected", String(index === activeIndex));
+    btn.textContent = item.name;
+    btn.setAttribute("aria-selected", String(activeIndex === index));
     btn.addEventListener("click", () => {
       activeIndex = index;
       renderTabs();
@@ -270,9 +423,26 @@ function renderTabs() {
     });
     tabsEl.appendChild(btn);
   });
+
+  // Admin tab — only for admin role
+  if (currentSession?.role === "admin") {
+    const adminBtn = document.createElement("button");
+    adminBtn.type = "button";
+    adminBtn.className = "tab admin-tab";
+    adminBtn.role = "tab";
+    adminBtn.textContent = "Admin";
+    adminBtn.setAttribute("aria-selected", String(activeIndex === ADMIN_TAB_ID));
+    adminBtn.addEventListener("click", () => {
+      activeIndex = ADMIN_TAB_ID;
+      renderTabs();
+      renderPanel();
+    });
+    tabsEl.appendChild(adminBtn);
+  }
 }
 
 function showError(message) {
+  showDataView();
   renderPanel();
   const div = document.createElement("div");
   div.className = "error";
@@ -282,16 +452,25 @@ function showError(message) {
 
 function renderTabsEditor() {
   tabsEditorList.innerHTML = "";
-  draftTabs.forEach((title, idx) => {
-    const row = document.createElement("div");
-    row.className = "admin-row";
+  draftTabs.forEach((row, idx) => {
+    const el = document.createElement("div");
+    el.className = "admin-row";
 
-    const input = document.createElement("input");
-    input.type = "text";
-    input.value = title;
-    input.placeholder = `Tabblad ${idx + 1}`;
-    input.addEventListener("input", () => {
-      draftTabs[idx] = input.value;
+    const nameInput = document.createElement("input");
+    nameInput.type = "text";
+    nameInput.value = row.name;
+    nameInput.placeholder = `Naam tabblad ${idx + 1}`;
+    nameInput.addEventListener("input", () => {
+      draftTabs[idx].name = nameInput.value;
+    });
+
+    const dataInput = document.createElement("input");
+    dataInput.type = "text";
+    dataInput.className = "data-input";
+    dataInput.value = row.dataText;
+    dataInput.placeholder = "100, 200, 300";
+    dataInput.addEventListener("input", () => {
+      draftTabs[idx].dataText = dataInput.value;
     });
 
     const upBtn = document.createElement("button");
@@ -323,8 +502,8 @@ function renderTabsEditor() {
       renderTabsEditor();
     });
 
-    row.append(input, upBtn, downBtn, delBtn);
-    tabsEditorList.appendChild(row);
+    el.append(nameInput, dataInput, upBtn, downBtn, delBtn);
+    tabsEditorList.appendChild(el);
   });
 }
 
@@ -376,18 +555,23 @@ async function loadAllData(forceRefresh = false) {
       fetchBin(USERS_BIN_ID, USERS_CACHE_KEY, forceRefresh)
     ]);
 
-    items = extractArray(tabsRes.payload);
-    draftTabs = items.map((item, i) => normalizeItem(item, i).title);
+    const raw = extractArray(tabsRes.payload);
+    items = raw.map((item, i) => normalizeItem(item, i));
+    draftTabs = items.map((item) => ({
+      name: item.name,
+      dataText: dataToText(item.data)
+    }));
     users = extractUsers(usersRes.payload);
 
-    activeIndex = 0;
+    if (activeIndex !== ADMIN_TAB_ID) {
+      activeIndex = items.length ? 0 : ADMIN_TAB_ID;
+    }
+    if (activeIndex === ADMIN_TAB_ID && currentSession?.role !== "admin") {
+      activeIndex = 0;
+    }
+
     renderTabs();
     renderPanel();
-
-    if (currentSession?.role === "admin") {
-      renderTabsEditor();
-      renderUsersList();
-    }
 
     statusEl.textContent = tabsRes.fromCache
       ? "Uit cache (5 min)"
@@ -395,10 +579,20 @@ async function loadAllData(forceRefresh = false) {
   } catch (err) {
     const cachedRaw = sessionStorage.getItem(TABS_CACHE_KEY);
     if (cachedRaw) {
-      const cached = JSON.parse(cachedRaw);
-      items = extractArray(cached.payload);
-      renderTabs();
-      showError(`Kon niet verversen (${err.message}). Laatst bekende data wordt getoond.`);
+      try {
+        const cached = JSON.parse(cachedRaw);
+        items = extractArray(cached.payload).map((item, i) => normalizeItem(item, i));
+        draftTabs = items.map((item) => ({
+          name: item.name,
+          dataText: dataToText(item.data)
+        }));
+        renderTabs();
+        showError(`Kon niet verversen (${err.message}). Laatst bekende data wordt getoond.`);
+      } catch (_) {
+        items = [];
+        renderTabs();
+        showError(`Laden mislukt (${err.message}). Controleer config.js en public-status.`);
+      }
     } else {
       items = [];
       renderTabs();
@@ -415,9 +609,9 @@ function showDashboard(session) {
   userBadge.textContent = `${session.username} (${session.role})`;
 
   const isAdmin = session.role === "admin";
-  adminSection.hidden = !isAdmin;
   if (!isAdmin) {
     memoryWriteKey = "";
+    if (activeIndex === ADMIN_TAB_ID) activeIndex = 0;
   }
   syncKeyStatus();
 
@@ -479,6 +673,7 @@ logoutBtn.addEventListener("click", () => {
   memoryWriteKey = "";
   currentSession = null;
   passcodeInput.value = "";
+  destroyChart();
   showLogin();
 });
 
@@ -489,14 +684,20 @@ clearKeyBtn.addEventListener("click", () => {
 });
 
 addTabBtn.addEventListener("click", () => {
-  draftTabs.push("");
+  draftTabs.push({ name: "", dataText: "" });
   renderTabsEditor();
 });
 
 saveTabsBtn.addEventListener("click", async () => {
-  const cleaned = draftTabs.map((t) => t.trim()).filter(Boolean);
+  const cleaned = draftTabs
+    .map((row) => ({
+      name: String(row.name || "").trim(),
+      data: parseDataText(row.dataText)
+    }))
+    .filter((row) => row.name);
+
   if (!cleaned.length) {
-    tabsAdminStatus.textContent = "Minimaal 1 tabblad is vereist.";
+    tabsAdminStatus.textContent = "Minimaal 1 tabblad met een naam is vereist.";
     return;
   }
 
@@ -504,9 +705,13 @@ saveTabsBtn.addEventListener("click", async () => {
   tabsAdminStatus.textContent = "Tabbladen opslaan...";
   try {
     const payload = await putBin(TABS_BIN_ID, TABS_CACHE_KEY, cleaned);
-    items = extractArray(payload);
-    draftTabs = items.map((item, i) => normalizeItem(item, i).title);
-    activeIndex = 0;
+    const raw = extractArray(payload);
+    items = raw.map((item, i) => normalizeItem(item, i));
+    draftTabs = items.map((item) => ({
+      name: item.name,
+      dataText: dataToText(item.data)
+    }));
+    activeIndex = items.length ? 0 : ADMIN_TAB_ID;
     renderTabs();
     renderPanel();
     renderTabsEditor();
