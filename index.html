@@ -15,25 +15,93 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <aside>
-    <div class="brand-row">
-      <div class="brand">Dashboard</div>
-      <button class="theme-btn" id="themeBtn" type="button" aria-pressed="false">Donker</button>
-    </div>
-    <nav class="tabs" id="tabs" role="tablist" aria-label="Dashboard tabbladen"></nav>
-    <div class="sidebar-footer">
-      <button class="refresh" id="refreshBtn" type="button">Ververs data</button>
-      <div class="status" id="status">Laden...</div>
-    </div>
-  </aside>
+  <section class="login-wrap" id="loginView">
+    <div class="card login-card">
+      <div class="login-top">
+        <h1>Welkom</h1>
+        <button class="theme-btn" id="loginThemeBtn" type="button" aria-pressed="false">Donker</button>
+      </div>
+      <p class="status">
+        Gezinsleden loggen in met alleen hun gebruikersnaam (read-only). Voor <code>admin</code> is een wachtwoord nodig.
+      </p>
 
-  <main>
-    <section class="card" id="panel" role="tabpanel">
-      <h1 id="panelTitle">Bezig met laden...</h1>
-      <p id="panelBody" class="status">Even geduld.</p>
-    </section>
-  </main>
+      <form id="loginForm" class="login-form">
+        <label class="field">
+          <span>Gebruikersnaam</span>
+          <input id="usernameInput" type="text" required autocomplete="username" placeholder="bijv. mama of admin" />
+        </label>
 
+        <label class="field" id="passcodeField">
+          <span>Admin-wachtwoord</span>
+          <input id="passcodeInput" type="password" autocomplete="current-password" placeholder="Enkel nodig voor admin" />
+        </label>
+
+        <div class="error" id="loginError" hidden></div>
+
+        <button class="primary-btn" type="submit">Inloggen</button>
+      </form>
+    </div>
+  </section>
+
+  <div class="app-shell" id="dashboardView" hidden>
+    <aside>
+      <div class="brand-row">
+        <div class="brand">Dashboard</div>
+        <button class="theme-btn" id="themeBtn" type="button" aria-pressed="false">Donker</button>
+      </div>
+      <div class="user-badge" id="userBadge">Ingelogd</div>
+      <nav class="tabs" id="tabs" role="tablist" aria-label="Dashboard tabbladen"></nav>
+      <div class="sidebar-footer">
+        <button class="refresh" id="refreshBtn" type="button">Ververs data</button>
+        <button class="theme-btn" id="logoutBtn" type="button">Uitloggen</button>
+        <div class="status" id="status">Laden...</div>
+      </div>
+    </aside>
+
+    <main>
+      <section class="card" id="panel" role="tabpanel">
+        <h1 id="panelTitle">Bezig met laden...</h1>
+        <p id="panelBody" class="status">Even geduld.</p>
+      </section>
+
+      <section class="card admin-card" id="adminSection" hidden>
+        <div class="admin-header">
+          <h2>Adminbeheer</h2>
+          <button class="theme-btn" id="clearKeyBtn" type="button">Key uit geheugen</button>
+        </div>
+        <p class="status" id="keyStateStatus">
+          Write-key ontgrendeld vanuit versleutelde configuratie (alleen in geheugen).
+        </p>
+
+        <div class="admin-block">
+          <h3>Tabbladen (array)</h3>
+          <div class="admin-list" id="tabsEditorList"></div>
+          <div class="admin-actions">
+            <button class="theme-btn" id="addTabBtn" type="button">+ Tabblad</button>
+            <button class="primary-btn" id="saveTabsBtn" type="button">Tabbladen opslaan</button>
+          </div>
+          <div class="status" id="tabsAdminStatus"></div>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="admin-block">
+          <h3>Gebruikersoverzicht (JSONBin)</h3>
+          <div class="user-add-row">
+            <input id="newUsernameInput" type="text" placeholder="Nieuwe gebruikersnaam" />
+            <button class="theme-btn" id="addUserBtn" type="button">+ Gebruiker</button>
+          </div>
+          <div class="users-list" id="usersList"></div>
+          <div class="admin-actions">
+            <button class="primary-btn" id="saveUsersBtn" type="button">Gebruikers opslaan</button>
+          </div>
+          <div class="status" id="usersAdminStatus"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="./config.js" defer></script>
   <script src="./app.js" defer></script>
 </body>
 </html>
