@@ -389,6 +389,39 @@ main {
   font-size: 0.85em;
 }
 
+.trade-user-field {
+  max-width: 280px;
+  margin: 12px 0 8px;
+}
+
+.trade-user-overview {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 0 0 14px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.trade-user-overview .tuo-head {
+  margin-bottom: 6px;
+}
+
+.trade-user-overview .tuo-holdings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.trade-user-overview .tuo-item {
+  color: var(--text);
+}
+
+.trade-user-overview .tuo-item.muted {
+  color: var(--muted);
+}
+
 .trade-form {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));

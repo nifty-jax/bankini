@@ -60,6 +60,7 @@ const saveUsersBtn = document.getElementById("saveUsersBtn");
 const usersAdminStatus = document.getElementById("usersAdminStatus");
 
 const tradeUserSelect = document.getElementById("tradeUserSelect");
+const tradeUserOverview = document.getElementById("tradeUserOverview");
 const tradeAssetSelect = document.getElementById("tradeAssetSelect");
 const tradeAssetField = document.getElementById("tradeAssetField");
 const tradeSideSelect = document.getElementById("tradeSideSelect");
@@ -860,6 +861,43 @@ function populateTradeSelects() {
   if (prevAsset && [...tradeAssetSelect.options].some((o) => o.value === prevAsset)) {
     tradeAssetSelect.value = prevAsset;
   }
+
+  renderTradeUserOverview();
+}
+
+function renderTradeUserOverview() {
+  if (!tradeUserOverview) return;
+  const username = tradeUserSelect?.value;
+  if (!username) {
+    tradeUserOverview.textContent = "Selecteer een gebruiker om het saldo te zien.";
+    return;
+  }
+  const user = users.find((u) => u.username === username);
+  if (!user) {
+    tradeUserOverview.textContent = "Gebruiker niet gevonden.";
+    return;
+  }
+
+  const eur = getHolding(user, "EUR");
+  const { holdingsValue, total } = calcPortfolioValue(user);
+
+  let lines = `<div class="tuo-head"><strong>${escapeHtml(user.username)}</strong> · EUR ${formatNumber(eur)} · Belegd ${formatNumber(holdingsValue)} · Totaal ${formatNumber(total)}</div>`;
+  lines += `<div class="tuo-holdings">`;
+
+  let any = false;
+  for (const asset of assets) {
+    const qty = getHolding(user, asset.id);
+    if (qty === 0) continue;
+    any = true;
+    const price = getLastPrice(asset);
+    const value = price != null ? qty * price : null;
+    lines += `<span class="tuo-item">${escapeHtml(asset.label)}: <strong>${qty}</strong> @ ${price != null ? formatNumber(price) : "—"} = ${value != null ? formatNumber(value) : "—"} EUR</span>`;
+  }
+  if (!any) {
+    lines += `<span class="tuo-item muted">Geen asset-posities</span>`;
+  }
+  lines += `</div>`;
+  tradeUserOverview.innerHTML = lines;
 }
 
 function isCashSide(side) {
@@ -882,9 +920,15 @@ function updateTradePreview() {
   const qty = Math.round(Number(tradeQtyInput?.value) || 0);
 
   updateTradeFormVisibility();
+  renderTradeUserOverview();
 
-  if (!username || qty <= 0) {
-    tradePreview.textContent = "Kies gebruiker en een positief geheel getal.";
+  if (!username) {
+    tradePreview.textContent = "Kies eerst een gebruiker.";
+    return;
+  }
+
+  if (qty <= 0) {
+    tradePreview.textContent = "Vul een positief geheel getal in.";
     return;
   }
 
@@ -1169,7 +1213,7 @@ repriceAllBtn.addEventListener("click", async () => {
       const last = getLastPrice(a) ?? 100;
       const delta = Math.random() * 40 - 20;
       let next = Math.round(last + delta);
-      if (next < 1) next = 1;
+      if (next < 0) next = 0;
       return {
         id: a.id,
         label: a.label,
@@ -1324,6 +1368,11 @@ executeTradeBtn?.addEventListener("click", async () => {
     };
     const payload = await putBin(USERS_BIN_ID, USERS_CACHE_KEY, body);
     users = extractUsers(payload);
+
+    // Clear quantity first so the preview does not immediately show
+    // "onvoldoende" against the already-updated balances.
+    if (tradeQtyInput) tradeQtyInput.value = "";
+
     renderUsersList();
     populateTradeSelects();
     updatePortfolioSummary();
@@ -1337,7 +1386,6 @@ executeTradeBtn?.addEventListener("click", async () => {
       withdraw: `Opname van ${formatNumber(qty)} EUR uitgevoerd.`
     };
     tradeAdminStatus.textContent = messages[side] || "Transactie uitgevoerd.";
-    tradeQtyInput.value = "";
   } catch (err) {
     tradeAdminStatus.textContent = `Opslaan mislukt (${err.message}).`;
   } finally {

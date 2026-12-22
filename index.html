@@ -99,12 +99,18 @@
 
         <div class="admin-block" id="adminTransactionsBlock" hidden>
           <h3>Transacties</h3>
-          <p class="status">Koop/verkoop tegen de laatste prijs, of stort/neem EUR op. Alleen gehele bedragen/aantallen.</p>
+          <p class="status">Kies eerst een gebruiker. Daaronder zie je het saldo; de transactie geldt voor die gebruiker.</p>
+
+          <label class="field trade-user-field">
+            <span>Gebruiker</span>
+            <select id="tradeUserSelect"></select>
+          </label>
+
+          <div id="tradeUserOverview" class="trade-user-overview status">
+            Selecteer een gebruiker om het saldo te zien.
+          </div>
+
           <div class="trade-form">
-            <label class="field">
-              <span>Gebruiker</span>
-              <select id="tradeUserSelect"></select>
-            </label>
             <label class="field" id="tradeAssetField">
               <span>Asset</span>
               <select id="tradeAssetSelect"></select>
@@ -123,7 +129,7 @@
               <input id="tradeQtyInput" type="number" min="1" step="1" placeholder="bijv. 2" />
             </label>
           </div>
-          <div class="status trade-preview" id="tradePreview">Kies gebruiker en bedrag/aantal.</div>
+          <div class="status trade-preview" id="tradePreview">Kies actie en bedrag/aantal.</div>
           <div class="admin-actions">
             <button class="primary-btn" id="executeTradeBtn" type="button">Transactie uitvoeren</button>
           </div>
