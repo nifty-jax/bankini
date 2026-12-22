@@ -26,6 +26,76 @@
   --error-text: #fca5a5;
 }
 
+/* ── Christmas / December seasonal theme ───────────────────────── */
+:root[data-season="christmas"] {
+  --accent: #b91c1c;
+  --accent-soft: #fef2f2;
+  --accent-border: #fecaca;
+}
+
+:root[data-theme="dark"][data-season="christmas"] {
+  --accent: #f87171;
+  --accent-soft: rgba(248, 113, 113, 0.16);
+  --accent-border: rgba(248, 113, 113, 0.4);
+  --bg: #0c1017;
+  --panel: #141a24;
+}
+
+:root[data-season="christmas"] .season-emoji::after {
+  content: " 🎅";
+}
+
+:root[data-season="christmas"] .brand::after {
+  content: none;
+}
+
+/* Snow layer */
+.snow-layer {
+  display: none;
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  overflow: hidden;
+}
+
+:root[data-season="christmas"] .snow-layer {
+  display: block;
+}
+
+.snow-layer::before,
+.snow-layer::after {
+  content: "";
+  position: absolute;
+  inset: -50% 0 0 0;
+  background-image:
+    radial-gradient(2px 2px at 20px 30px, #fff, transparent),
+    radial-gradient(2px 2px at 40px 70px, rgba(255, 255, 255, 0.9), transparent),
+    radial-gradient(1.5px 1.5px at 90px 40px, #fff, transparent),
+    radial-gradient(2px 2px at 130px 80px, rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(1.5px 1.5px at 160px 20px, #fff, transparent),
+    radial-gradient(2px 2px at 200px 60px, rgba(255, 255, 255, 0.9), transparent),
+    radial-gradient(1.5px 1.5px at 250px 90px, #fff, transparent),
+    radial-gradient(2px 2px at 300px 30px, rgba(255, 255, 255, 0.8), transparent),
+    radial-gradient(1.5px 1.5px at 350px 70px, #fff, transparent),
+    radial-gradient(2px 2px at 400px 50px, rgba(255, 255, 255, 0.9), transparent);
+  background-size: 450px 120px;
+  animation: snowfall 14s linear infinite;
+  opacity: 0.55;
+}
+
+.snow-layer::after {
+  background-size: 320px 100px;
+  animation-duration: 19s;
+  animation-direction: reverse;
+  opacity: 0.35;
+}
+
+@keyframes snowfall {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(50%); }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -81,6 +151,7 @@ body {
 }
 
 .field input,
+.field select,
 .admin-row input,
 .user-add-row input {
   width: 100%;
@@ -94,7 +165,7 @@ body {
 
 .app-shell {
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: 260px 1fr;
   min-height: 100vh;
 }
 
@@ -134,10 +205,33 @@ aside {
   padding: 7px 10px;
 }
 
+.portfolio-summary {
+  font-size: 0.8rem;
+  color: var(--muted);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  line-height: 1.4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.portfolio-summary .ps-total {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.portfolio-summary:empty {
+  display: none;
+}
+
 .tabs {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  overflow-y: auto;
 }
 
 .tab {
@@ -200,6 +294,14 @@ button.primary-btn {
   color: #0f131a;
 }
 
+:root[data-season="christmas"] button.primary-btn {
+  color: #fff;
+}
+
+:root[data-theme="dark"][data-season="christmas"] button.primary-btn {
+  color: #0f131a;
+}
+
 button.refresh:hover,
 button.theme-btn:hover {
   border-color: var(--accent-border);
@@ -214,7 +316,7 @@ main {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 24px;
-  max-width: 860px;
+  max-width: 900px;
 }
 
 .admin-card {
@@ -252,9 +354,13 @@ main {
 
 .admin-row {
   display: grid;
-  grid-template-columns: 1fr 1.4fr auto auto auto;
+  grid-template-columns: 1fr 1.2fr 1.6fr auto auto auto;
   gap: 8px;
   align-items: center;
+}
+
+.admin-row.asset-row {
+  grid-template-columns: 0.9fr 1.1fr 1.5fr auto auto auto;
 }
 
 .admin-row .data-input {
@@ -273,6 +379,89 @@ main {
   grid-template-columns: 1fr auto auto;
   gap: 8px;
   align-items: center;
+}
+
+.user-row .muted {
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.trade-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.trade-preview {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 8px 0;
+}
+
+.error-inline {
+  color: var(--error-text);
+  font-weight: 600;
+}
+
+.holding-info {
+  margin: 8px 0 4px;
+}
+
+.holding-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  font-size: 0.92rem;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+
+.holding-row strong {
+  color: var(--text);
+}
+
+/* Portfolio table */
+.portfolio-table {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.pt-row {
+  display: grid;
+  grid-template-columns: 1.4fr 0.8fr 0.9fr 1fr;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 0.92rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.pt-row:last-child {
+  border-bottom: 0;
+}
+
+.pt-head {
+  background: var(--bg);
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 0.82rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.pt-total {
+  background: var(--accent-soft);
+  font-weight: 600;
 }
 
 .status {
@@ -319,11 +508,21 @@ main {
     grid-template-columns: 1fr;
   }
 
-  .admin-row {
+  .admin-row,
+  .admin-row.asset-row {
     grid-template-columns: 1fr;
   }
 
   .chart-wrap {
     height: 260px;
+  }
+
+  .pt-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+  }
+
+  .pt-head {
+    display: none;
   }
 }

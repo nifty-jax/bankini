@@ -1,17 +1,18 @@
 const cfg = window.DASHBOARD_CONFIG || {};
 
-const TABS_BIN_ID = cfg.tabsBinId || "";
+const ASSETS_BIN_ID = cfg.assetsBinId || cfg.tabsBinId || "";
 const USERS_BIN_ID = cfg.usersBinId || "";
 const FIXED_ADMIN_USERNAME = String(cfg.fixedAdminUsername || "admin").trim().toLowerCase();
 const ENCRYPTED_MASTER_KEY = cfg.encryptedMasterKey || {};
 const TTL_MS = Number(cfg.ttlMs) || 5 * 60 * 1000;
 
-const TABS_CACHE_KEY = `jsonbin_tabs_${TABS_BIN_ID}`;
+const ASSETS_CACHE_KEY = `jsonbin_assets_${ASSETS_BIN_ID}`;
 const USERS_CACHE_KEY = `jsonbin_users_${USERS_BIN_ID}`;
 const THEME_KEY = "dashboard_theme";
-const SESSION_KEY = `dashboard_session_${TABS_BIN_ID}`;
+const SESSION_KEY = `dashboard_session_${ASSETS_BIN_ID}`;
 
 const ADMIN_TAB_ID = "__admin__";
+const PORTFOLIO_TAB_ID = "__portfolio__";
 
 const loginView = document.getElementById("loginView");
 const dashboardView = document.getElementById("dashboardView");
@@ -23,10 +24,12 @@ const loginError = document.getElementById("loginError");
 const loginThemeBtn = document.getElementById("loginThemeBtn");
 
 const userBadge = document.getElementById("userBadge");
+const portfolioSummary = document.getElementById("portfolioSummary");
 const logoutBtn = document.getElementById("logoutBtn");
 const tabsEl = document.getElementById("tabs");
 const titleEl = document.getElementById("panelTitle");
 const bodyEl = document.getElementById("panelBody");
+const holdingInfoEl = document.getElementById("holdingInfo");
 const chartWrap = document.getElementById("chartWrap");
 const chartCanvas = document.getElementById("chartCanvas");
 const statusEl = document.getElementById("status");
@@ -37,10 +40,11 @@ const themeBtn = document.getElementById("themeBtn");
 const adminSection = document.getElementById("adminSection");
 const keyStateStatus = document.getElementById("keyStateStatus");
 const clearKeyBtn = document.getElementById("clearKeyBtn");
-const tabsEditorList = document.getElementById("tabsEditorList");
-const addTabBtn = document.getElementById("addTabBtn");
-const saveTabsBtn = document.getElementById("saveTabsBtn");
-const tabsAdminStatus = document.getElementById("tabsAdminStatus");
+const assetsEditorList = document.getElementById("assetsEditorList");
+const addAssetBtn = document.getElementById("addAssetBtn");
+const saveAssetsBtn = document.getElementById("saveAssetsBtn");
+const repriceAllBtn = document.getElementById("repriceAllBtn");
+const assetsAdminStatus = document.getElementById("assetsAdminStatus");
 
 const newUsernameInput = document.getElementById("newUsernameInput");
 const addUserBtn = document.getElementById("addUserBtn");
@@ -48,12 +52,21 @@ const usersListEl = document.getElementById("usersList");
 const saveUsersBtn = document.getElementById("saveUsersBtn");
 const usersAdminStatus = document.getElementById("usersAdminStatus");
 
-/** @type {{ name: string, data: number[] }[]} */
-let items = [];
-/** @type {{ name: string, dataText: string }[]} */
-let draftTabs = [];
+const tradeUserSelect = document.getElementById("tradeUserSelect");
+const tradeAssetSelect = document.getElementById("tradeAssetSelect");
+const tradeSideSelect = document.getElementById("tradeSideSelect");
+const tradeQtyInput = document.getElementById("tradeQtyInput");
+const tradePreview = document.getElementById("tradePreview");
+const executeTradeBtn = document.getElementById("executeTradeBtn");
+const tradeAdminStatus = document.getElementById("tradeAdminStatus");
+
+/** @type {{ id: string, label: string, data: number[] }[]} */
+let assets = [];
+/** @type {{ id: string, label: string, dataText: string }[]} */
+let draftAssets = [];
+/** @type {{ username: string, active: boolean, balances: Record<string, number> }[]} */
 let users = [];
-/** activeIndex: number for data tabs, or ADMIN_TAB_ID for admin */
+/** activeIndex: number for data assets, or ADMIN_TAB_ID / PORTFOLIO_TAB_ID */
 let activeIndex = 0;
 let currentSession = null;
 let memoryWriteKey = "";
@@ -126,6 +139,19 @@ function syncKeyStatus() {
     : "Write-key niet in geheugen. Log opnieuw in met admin-wachtwoord om op te slaan.";
 }
 
+function isChristmasSeason() {
+  const month = new Date().getMonth(); // 0-based
+  return month === 11; // December
+}
+
+function applySeasonalTheme() {
+  if (isChristmasSeason()) {
+    document.documentElement.dataset.season = "christmas";
+  } else {
+    delete document.documentElement.dataset.season;
+  }
+}
+
 function syncThemeButtons() {
   const isDark = document.documentElement.dataset.theme === "dark";
   const label = isDark ? "Licht" : "Donker";
@@ -140,7 +166,7 @@ function toggleTheme() {
   document.documentElement.dataset.theme = next;
   localStorage.setItem(THEME_KEY, next);
   syncThemeButtons();
-  if (priceChart && activeIndex !== ADMIN_TAB_ID) {
+  if (priceChart && typeof activeIndex === "number") {
     renderPanel();
   }
 }
@@ -174,6 +200,7 @@ function showLogin(message = "") {
 function extractArray(payload) {
   const record = payload?.record ?? payload;
   if (Array.isArray(record)) return record;
+  if (Array.isArray(record?.assets)) return record.assets;
   if (Array.isArray(record?.tabs)) return record.tabs;
   if (Array.isArray(record?.widgets)) return record.widgets;
   return [];
@@ -184,24 +211,41 @@ function extractUsers(payload) {
   const list = Array.isArray(record) ? record : Array.isArray(record?.users) ? record.users : [];
   return list
     .filter((u) => u && typeof u.username === "string")
-    .map((u) => ({
-      username: u.username.trim().toLowerCase(),
-      active: u.active !== false
-    }));
+    .map((u) => {
+      const balances = {};
+      if (u.balances && typeof u.balances === "object") {
+        for (const [k, v] of Object.entries(u.balances)) {
+          const n = Number(v);
+          if (Number.isFinite(n)) balances[k] = Math.floor(n);
+        }
+      }
+      if (balances.EUR === undefined) balances.EUR = 0;
+      return {
+        username: u.username.trim().toLowerCase(),
+        active: u.active !== false,
+        balances
+      };
+    });
 }
 
 /**
- * Normalize any stored tab shape to { name, data: number[] }.
- * Supports legacy string / {title,description} and new {name,data}.
+ * Normalize any stored asset shape to { id, label, data: number[] }.
+ * Supports legacy {name,data} / string and new {id,label,data}.
  */
-function normalizeItem(item, index) {
+function normalizeAsset(item, index) {
   if (typeof item === "string") {
-    return { name: item, data: [] };
+    const id = slugify(item) || `asset-${index + 1}`;
+    return { id, label: item, data: [] };
   }
   if (item && typeof item === "object") {
-    const name = String(
-      item.name ?? item.title ?? item.label ?? `Tab ${index + 1}`
-    ).trim() || `Tab ${index + 1}`;
+    const label = String(
+      item.label ?? item.name ?? item.title ?? item.label ?? `Asset ${index + 1}`
+    ).trim() || `Asset ${index + 1}`;
+
+    let id = String(item.id ?? "").trim();
+    if (!id) {
+      id = slugify(label) || `asset-${index + 1}`;
+    }
 
     let data = [];
     if (Array.isArray(item.data)) {
@@ -210,9 +254,18 @@ function normalizeItem(item, index) {
         .filter((n) => Number.isFinite(n));
     }
 
-    return { name, data };
+    return { id, label, data };
   }
-  return { name: `Tab ${index + 1}`, data: [] };
+  return { id: `asset-${index + 1}`, label: `Asset ${index + 1}`, data: [] };
+}
+
+function slugify(text) {
+  return String(text || "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
 }
 
 function parseDataText(text) {
@@ -227,6 +280,48 @@ function parseDataText(text) {
 
 function dataToText(arr) {
   return Array.isArray(arr) ? arr.join(", ") : "";
+}
+
+function getLastPrice(asset) {
+  if (!asset || !Array.isArray(asset.data) || !asset.data.length) return null;
+  return asset.data[asset.data.length - 1];
+}
+
+function getCurrentUserRecord() {
+  if (!currentSession) return null;
+  return users.find((u) => u.username === currentSession.username) || null;
+}
+
+function getHolding(user, assetId) {
+  if (!user?.balances) return 0;
+  const v = Number(user.balances[assetId]);
+  return Number.isFinite(v) ? Math.floor(v) : 0;
+}
+
+function calcPortfolioValue(user) {
+  if (!user) return { eur: 0, holdingsValue: 0, total: 0 };
+  const eur = getHolding(user, "EUR");
+  let holdingsValue = 0;
+  for (const asset of assets) {
+    const qty = getHolding(user, asset.id);
+    const price = getLastPrice(asset);
+    if (qty > 0 && price != null) {
+      holdingsValue += qty * price;
+    }
+  }
+  return {
+    eur,
+    holdingsValue,
+    total: eur + holdingsValue
+  };
+}
+
+function formatNumber(n, decimals = 2) {
+  if (!Number.isFinite(n)) return "—";
+  return n.toLocaleString("nl-NL", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals
+  });
 }
 
 async function fetchBin(binId, cacheKey, forceRefresh = false) {
@@ -288,6 +383,17 @@ function destroyChart() {
 
 function getChartColors() {
   const isDark = document.documentElement.dataset.theme === "dark";
+  const isXmas = document.documentElement.dataset.season === "christmas";
+
+  if (isXmas) {
+    return {
+      line: isDark ? "#f87171" : "#b91c1c",
+      fill: isDark ? "rgba(248, 113, 113, 0.18)" : "rgba(185, 28, 28, 0.12)",
+      grid: isDark ? "rgba(154, 164, 184, 0.2)" : "rgba(92, 98, 112, 0.15)",
+      text: isDark ? "#9aa4b8" : "#5c6270"
+    };
+  }
+
   return {
     line: isDark ? "#60a5fa" : "#1d4ed8",
     fill: isDark ? "rgba(96, 165, 250, 0.18)" : "rgba(29, 78, 216, 0.12)",
@@ -296,7 +402,7 @@ function getChartColors() {
   };
 }
 
-function renderChart(item) {
+function renderChart(asset) {
   destroyChart();
 
   if (!window.Chart || !chartCanvas) {
@@ -305,14 +411,15 @@ function renderChart(item) {
     return;
   }
 
-  const data = item.data || [];
+  const data = asset.data || [];
   if (!data.length) {
     chartWrap.hidden = true;
-    bodyEl.textContent = "Geen prijsdata voor dit tabblad.";
+    bodyEl.textContent = "Geen prijsdata voor dit asset.";
     return;
   }
 
-  bodyEl.textContent = `${data.length} datapunt${data.length === 1 ? "" : "en"}`;
+  const last = data[data.length - 1];
+  bodyEl.textContent = `${data.length} datapunt${data.length === 1 ? "" : "en"} · Laatste prijs: ${formatNumber(last)}`;
   chartWrap.hidden = false;
 
   const labels = data.map((_, i) => String(i + 1));
@@ -324,7 +431,7 @@ function renderChart(item) {
       labels,
       datasets: [
         {
-          label: item.name,
+          label: asset.label,
           data,
           borderColor: colors.line,
           backgroundColor: colors.fill,
@@ -345,7 +452,7 @@ function renderChart(item) {
           callbacks: {
             label(ctx) {
               const v = ctx.parsed.y;
-              return Number.isFinite(v) ? ` ${v}` : "";
+              return Number.isFinite(v) ? ` ${formatNumber(v)}` : "";
             }
           }
         }
@@ -357,7 +464,7 @@ function renderChart(item) {
           grid: { color: colors.grid }
         },
         y: {
-          title: { display: true, text: "Prijs", color: colors.text },
+          title: { display: true, text: "Prijs (EUR)", color: colors.text },
           ticks: { color: colors.text },
           grid: { color: colors.grid },
           beginAtZero: false
@@ -367,13 +474,32 @@ function renderChart(item) {
   });
 }
 
+function updatePortfolioSummary() {
+  if (!portfolioSummary) return;
+  const user = getCurrentUserRecord();
+  if (!user) {
+    portfolioSummary.textContent = "";
+    return;
+  }
+  const { eur, holdingsValue, total } = calcPortfolioValue(user);
+  portfolioSummary.innerHTML = `
+    <span class="ps-eur">EUR ${formatNumber(eur)}</span>
+    <span class="ps-sep">·</span>
+    <span class="ps-hold">Belegd ${formatNumber(holdingsValue)}</span>
+    <span class="ps-sep">·</span>
+    <span class="ps-total">Totaal ${formatNumber(total)}</span>
+  `;
+}
+
 function showAdminView() {
   destroyChart();
   panelEl.hidden = true;
   adminSection.hidden = false;
-  renderTabsEditor();
+  renderAssetsEditor();
   renderUsersList();
+  populateTradeSelects();
   syncKeyStatus();
+  updateTradePreview();
 }
 
 function showDataView() {
@@ -391,30 +517,133 @@ function renderPanel() {
   }
 
   showDataView();
+  updatePortfolioSummary();
 
-  if (!items.length) {
-    titleEl.textContent = "Geen tabbladen gevonden";
-    bodyEl.textContent = "Voeg waarden toe aan de array in je JSONBin.";
+  if (activeIndex === PORTFOLIO_TAB_ID) {
+    renderPortfolioPanel();
+    return;
+  }
+
+  if (!assets.length) {
+    titleEl.textContent = "Geen assets gevonden";
+    bodyEl.textContent = "Voeg assets toe via het admin-paneel.";
+    holdingInfoEl.hidden = true;
     chartWrap.hidden = true;
     destroyChart();
     return;
   }
 
   const idx = typeof activeIndex === "number" ? activeIndex : 0;
-  const current = items[idx] ?? items[0];
-  titleEl.textContent = current.name;
+  const current = assets[idx] ?? assets[0];
+  titleEl.textContent = current.label;
+
+  const user = getCurrentUserRecord();
+  const qty = user ? getHolding(user, current.id) : 0;
+  const price = getLastPrice(current);
+  const value = price != null ? qty * price : null;
+
+  holdingInfoEl.hidden = false;
+  holdingInfoEl.innerHTML = `
+    <div class="holding-row">
+      <span>Je bezit: <strong>${qty}</strong></span>
+      <span>Huidige prijs: <strong>${price != null ? formatNumber(price) : "—"}</strong></span>
+      <span>Waarde: <strong>${value != null ? formatNumber(value) : "—"}</strong></span>
+    </div>
+  `;
+
   renderChart(current);
+}
+
+function renderPortfolioPanel() {
+  destroyChart();
+  chartWrap.hidden = true;
+  holdingInfoEl.hidden = true;
+
+  const user = getCurrentUserRecord();
+  if (!user) {
+    titleEl.textContent = "Portefeuille";
+    bodyEl.textContent = "Geen gebruikersgegevens gevonden.";
+    return;
+  }
+
+  titleEl.textContent = "Portefeuille";
+  const { eur, holdingsValue, total } = calcPortfolioValue(user);
+
+  let rows = `
+    <div class="portfolio-table">
+      <div class="pt-row pt-head">
+        <span>Asset</span>
+        <span>Aantal</span>
+        <span>Prijs</span>
+        <span>Waarde</span>
+      </div>
+      <div class="pt-row">
+        <span>EUR (cash)</span>
+        <span>${formatNumber(eur, 0)}</span>
+        <span>1,00</span>
+        <span>${formatNumber(eur)}</span>
+      </div>
+  `;
+
+  for (const asset of assets) {
+    const qty = getHolding(user, asset.id);
+    if (qty === 0) continue;
+    const price = getLastPrice(asset);
+    const value = price != null ? qty * price : null;
+    rows += `
+      <div class="pt-row">
+        <span>${escapeHtml(asset.label)}</span>
+        <span>${qty}</span>
+        <span>${price != null ? formatNumber(price) : "—"}</span>
+        <span>${value != null ? formatNumber(value) : "—"}</span>
+      </div>
+    `;
+  }
+
+  rows += `
+      <div class="pt-row pt-total">
+        <span>Totaal</span>
+        <span></span>
+        <span></span>
+        <span>${formatNumber(total)}</span>
+      </div>
+    </div>
+  `;
+
+  bodyEl.innerHTML = rows;
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 function renderTabs() {
   tabsEl.innerHTML = "";
 
-  items.forEach((item, index) => {
+  // Portfolio tab for everyone
+  const portBtn = document.createElement("button");
+  portBtn.type = "button";
+  portBtn.className = "tab";
+  portBtn.role = "tab";
+  portBtn.textContent = "Portefeuille";
+  portBtn.setAttribute("aria-selected", String(activeIndex === PORTFOLIO_TAB_ID));
+  portBtn.addEventListener("click", () => {
+    activeIndex = PORTFOLIO_TAB_ID;
+    renderTabs();
+    renderPanel();
+  });
+  tabsEl.appendChild(portBtn);
+
+  assets.forEach((asset, index) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "tab";
     btn.role = "tab";
-    btn.textContent = item.name;
+    btn.textContent = asset.label;
     btn.setAttribute("aria-selected", String(activeIndex === index));
     btn.addEventListener("click", () => {
       activeIndex = index;
@@ -450,18 +679,27 @@ function showError(message) {
   panelEl.prepend(div);
 }
 
-function renderTabsEditor() {
-  tabsEditorList.innerHTML = "";
-  draftTabs.forEach((row, idx) => {
+function renderAssetsEditor() {
+  assetsEditorList.innerHTML = "";
+  draftAssets.forEach((row, idx) => {
     const el = document.createElement("div");
-    el.className = "admin-row";
+    el.className = "admin-row asset-row";
 
-    const nameInput = document.createElement("input");
-    nameInput.type = "text";
-    nameInput.value = row.name;
-    nameInput.placeholder = `Naam tabblad ${idx + 1}`;
-    nameInput.addEventListener("input", () => {
-      draftTabs[idx].name = nameInput.value;
+    const idInput = document.createElement("input");
+    idInput.type = "text";
+    idInput.value = row.id;
+    idInput.placeholder = "id (sleutel)";
+    idInput.title = "Stabiele identifier (gebruikt in balances)";
+    idInput.addEventListener("input", () => {
+      draftAssets[idx].id = idInput.value;
+    });
+
+    const labelInput = document.createElement("input");
+    labelInput.type = "text";
+    labelInput.value = row.label;
+    labelInput.placeholder = `Label asset ${idx + 1}`;
+    labelInput.addEventListener("input", () => {
+      draftAssets[idx].label = labelInput.value;
     });
 
     const dataInput = document.createElement("input");
@@ -470,7 +708,7 @@ function renderTabsEditor() {
     dataInput.value = row.dataText;
     dataInput.placeholder = "100, 200, 300";
     dataInput.addEventListener("input", () => {
-      draftTabs[idx].dataText = dataInput.value;
+      draftAssets[idx].dataText = dataInput.value;
     });
 
     const upBtn = document.createElement("button");
@@ -479,18 +717,18 @@ function renderTabsEditor() {
     upBtn.textContent = "↑";
     upBtn.disabled = idx === 0;
     upBtn.addEventListener("click", () => {
-      [draftTabs[idx - 1], draftTabs[idx]] = [draftTabs[idx], draftTabs[idx - 1]];
-      renderTabsEditor();
+      [draftAssets[idx - 1], draftAssets[idx]] = [draftAssets[idx], draftAssets[idx - 1]];
+      renderAssetsEditor();
     });
 
     const downBtn = document.createElement("button");
     downBtn.type = "button";
     downBtn.className = "theme-btn";
     downBtn.textContent = "↓";
-    downBtn.disabled = idx === draftTabs.length - 1;
+    downBtn.disabled = idx === draftAssets.length - 1;
     downBtn.addEventListener("click", () => {
-      [draftTabs[idx + 1], draftTabs[idx]] = [draftTabs[idx], draftTabs[idx + 1]];
-      renderTabsEditor();
+      [draftAssets[idx + 1], draftAssets[idx]] = [draftAssets[idx], draftAssets[idx + 1]];
+      renderAssetsEditor();
     });
 
     const delBtn = document.createElement("button");
@@ -498,12 +736,12 @@ function renderTabsEditor() {
     delBtn.className = "theme-btn";
     delBtn.textContent = "Verwijder";
     delBtn.addEventListener("click", () => {
-      draftTabs.splice(idx, 1);
-      renderTabsEditor();
+      draftAssets.splice(idx, 1);
+      renderAssetsEditor();
     });
 
-    el.append(nameInput, dataInput, upBtn, downBtn, delBtn);
-    tabsEditorList.appendChild(el);
+    el.append(idInput, labelInput, dataInput, upBtn, downBtn, delBtn);
+    assetsEditorList.appendChild(el);
   });
 }
 
@@ -522,7 +760,8 @@ function renderUsersList() {
     row.className = "user-row";
 
     const nameEl = document.createElement("span");
-    nameEl.textContent = `${user.username}${user.active ? "" : " (inactief)"}`;
+    const eur = getHolding(user, "EUR");
+    nameEl.innerHTML = `${escapeHtml(user.username)}${user.active ? "" : " (inactief)"} <span class="muted">· EUR ${formatNumber(eur, 0)}</span>`;
 
     const toggleBtn = document.createElement("button");
     toggleBtn.type = "button";
@@ -531,6 +770,7 @@ function renderUsersList() {
     toggleBtn.addEventListener("click", () => {
       users[idx].active = !users[idx].active;
       renderUsersList();
+      populateTradeSelects();
     });
 
     const delBtn = document.createElement("button");
@@ -540,6 +780,7 @@ function renderUsersList() {
     delBtn.addEventListener("click", () => {
       users.splice(idx, 1);
       renderUsersList();
+      populateTradeSelects();
     });
 
     row.append(nameEl, toggleBtn, delBtn);
@@ -547,54 +788,136 @@ function renderUsersList() {
   });
 }
 
+function populateTradeSelects() {
+  if (!tradeUserSelect || !tradeAssetSelect) return;
+
+  const prevUser = tradeUserSelect.value;
+  const prevAsset = tradeAssetSelect.value;
+
+  tradeUserSelect.innerHTML = "";
+  users
+    .filter((u) => u.active)
+    .forEach((u) => {
+      const opt = document.createElement("option");
+      opt.value = u.username;
+      opt.textContent = u.username;
+      tradeUserSelect.appendChild(opt);
+    });
+  if (prevUser && [...tradeUserSelect.options].some((o) => o.value === prevUser)) {
+    tradeUserSelect.value = prevUser;
+  }
+
+  tradeAssetSelect.innerHTML = "";
+  assets.forEach((a) => {
+    const opt = document.createElement("option");
+    opt.value = a.id;
+    opt.textContent = a.label;
+    tradeAssetSelect.appendChild(opt);
+  });
+  if (prevAsset && [...tradeAssetSelect.options].some((o) => o.value === prevAsset)) {
+    tradeAssetSelect.value = prevAsset;
+  }
+}
+
+function updateTradePreview() {
+  if (!tradePreview) return;
+  const username = tradeUserSelect?.value;
+  const assetId = tradeAssetSelect?.value;
+  const side = tradeSideSelect?.value || "buy";
+  const qty = Math.floor(Number(tradeQtyInput?.value) || 0);
+
+  if (!username || !assetId || qty <= 0) {
+    tradePreview.textContent = "Kies gebruiker, asset en een positief geheel aantal.";
+    return;
+  }
+
+  const user = users.find((u) => u.username === username);
+  const asset = assets.find((a) => a.id === assetId);
+  if (!user || !asset) {
+    tradePreview.textContent = "Gebruiker of asset niet gevonden.";
+    return;
+  }
+
+  const price = getLastPrice(asset);
+  if (price == null) {
+    tradePreview.textContent = "Dit asset heeft nog geen prijsdata.";
+    return;
+  }
+
+  const cost = qty * price;
+  const eur = getHolding(user, "EUR");
+  const held = getHolding(user, assetId);
+
+  if (side === "buy") {
+    const ok = eur >= cost;
+    tradePreview.innerHTML = `
+      Koop <strong>${qty}</strong> × ${escapeHtml(asset.label)} @ ${formatNumber(price)}
+      = <strong>${formatNumber(cost)}</strong> EUR.
+      Cash: ${formatNumber(eur)} → ${formatNumber(eur - cost)}.
+      ${ok ? "" : '<span class="error-inline"> Onvoldoende EUR.</span>'}
+    `;
+  } else {
+    const ok = held >= qty;
+    tradePreview.innerHTML = `
+      Verkoop <strong>${qty}</strong> × ${escapeHtml(asset.label)} @ ${formatNumber(price)}
+      = <strong>${formatNumber(cost)}</strong> EUR.
+      Bezit: ${held} → ${held - qty}.
+      ${ok ? "" : '<span class="error-inline"> Onvoldoende bezit.</span>'}
+    `;
+  }
+}
+
 async function loadAllData(forceRefresh = false) {
   statusEl.textContent = "Ophalen...";
   try {
-    const [tabsRes, usersRes] = await Promise.all([
-      fetchBin(TABS_BIN_ID, TABS_CACHE_KEY, forceRefresh),
+    const [assetsRes, usersRes] = await Promise.all([
+      fetchBin(ASSETS_BIN_ID, ASSETS_CACHE_KEY, forceRefresh),
       fetchBin(USERS_BIN_ID, USERS_CACHE_KEY, forceRefresh)
     ]);
 
-    const raw = extractArray(tabsRes.payload);
-    items = raw.map((item, i) => normalizeItem(item, i));
-    draftTabs = items.map((item) => ({
-      name: item.name,
-      dataText: dataToText(item.data)
+    const raw = extractArray(assetsRes.payload);
+    assets = raw.map((item, i) => normalizeAsset(item, i));
+    draftAssets = assets.map((a) => ({
+      id: a.id,
+      label: a.label,
+      dataText: dataToText(a.data)
     }));
     users = extractUsers(usersRes.payload);
 
-    if (activeIndex !== ADMIN_TAB_ID) {
-      activeIndex = items.length ? 0 : ADMIN_TAB_ID;
+    if (activeIndex !== ADMIN_TAB_ID && activeIndex !== PORTFOLIO_TAB_ID) {
+      activeIndex = assets.length ? 0 : PORTFOLIO_TAB_ID;
     }
     if (activeIndex === ADMIN_TAB_ID && currentSession?.role !== "admin") {
-      activeIndex = 0;
+      activeIndex = PORTFOLIO_TAB_ID;
     }
 
     renderTabs();
     renderPanel();
+    updatePortfolioSummary();
 
-    statusEl.textContent = tabsRes.fromCache
+    statusEl.textContent = assetsRes.fromCache
       ? "Uit cache (5 min)"
       : `Bijgewerkt: ${new Date().toLocaleTimeString("nl-NL")}`;
   } catch (err) {
-    const cachedRaw = sessionStorage.getItem(TABS_CACHE_KEY);
+    const cachedRaw = sessionStorage.getItem(ASSETS_CACHE_KEY);
     if (cachedRaw) {
       try {
         const cached = JSON.parse(cachedRaw);
-        items = extractArray(cached.payload).map((item, i) => normalizeItem(item, i));
-        draftTabs = items.map((item) => ({
-          name: item.name,
-          dataText: dataToText(item.data)
+        assets = extractArray(cached.payload).map((item, i) => normalizeAsset(item, i));
+        draftAssets = assets.map((a) => ({
+          id: a.id,
+          label: a.label,
+          dataText: dataToText(a.data)
         }));
         renderTabs();
         showError(`Kon niet verversen (${err.message}). Laatst bekende data wordt getoond.`);
       } catch (_) {
-        items = [];
+        assets = [];
         renderTabs();
         showError(`Laden mislukt (${err.message}). Controleer config.js en public-status.`);
       }
     } else {
-      items = [];
+      assets = [];
       renderTabs();
       showError(`Laden mislukt (${err.message}). Controleer config.js en public-status.`);
     }
@@ -611,12 +934,15 @@ function showDashboard(session) {
   const isAdmin = session.role === "admin";
   if (!isAdmin) {
     memoryWriteKey = "";
-    if (activeIndex === ADMIN_TAB_ID) activeIndex = 0;
+    if (activeIndex === ADMIN_TAB_ID) activeIndex = PORTFOLIO_TAB_ID;
   }
   syncKeyStatus();
+  applySeasonalTheme();
 
   loadAllData(false);
 }
+
+// ── Event listeners ──────────────────────────────────────────────
 
 usernameInput.addEventListener("input", syncPasscodeField);
 
@@ -680,46 +1006,109 @@ logoutBtn.addEventListener("click", () => {
 clearKeyBtn.addEventListener("click", () => {
   memoryWriteKey = "";
   syncKeyStatus();
-  tabsAdminStatus.textContent = "Write-key uit geheugen verwijderd.";
+  assetsAdminStatus.textContent = "Write-key uit geheugen verwijderd.";
 });
 
-addTabBtn.addEventListener("click", () => {
-  draftTabs.push({ name: "", dataText: "" });
-  renderTabsEditor();
+addAssetBtn.addEventListener("click", () => {
+  draftAssets.push({ id: "", label: "", dataText: "" });
+  renderAssetsEditor();
 });
 
-saveTabsBtn.addEventListener("click", async () => {
-  const cleaned = draftTabs
-    .map((row) => ({
-      name: String(row.name || "").trim(),
-      data: parseDataText(row.dataText)
-    }))
-    .filter((row) => row.name);
+saveAssetsBtn.addEventListener("click", async () => {
+  const cleaned = draftAssets
+    .map((row) => {
+      const label = String(row.label || "").trim();
+      let id = String(row.id || "").trim();
+      if (!id && label) id = slugify(label);
+      return {
+        id,
+        label,
+        data: parseDataText(row.dataText)
+      };
+    })
+    .filter((row) => row.id && row.label);
+
+  // ensure unique ids
+  const seen = new Set();
+  for (const row of cleaned) {
+    if (seen.has(row.id)) {
+      assetsAdminStatus.textContent = `Dubbele id: "${row.id}". Elke asset heeft een unieke id nodig.`;
+      return;
+    }
+    seen.add(row.id);
+  }
 
   if (!cleaned.length) {
-    tabsAdminStatus.textContent = "Minimaal 1 tabblad met een naam is vereist.";
+    assetsAdminStatus.textContent = "Minimaal 1 asset met id en label is vereist.";
     return;
   }
 
-  saveTabsBtn.disabled = true;
-  tabsAdminStatus.textContent = "Tabbladen opslaan...";
+  saveAssetsBtn.disabled = true;
+  assetsAdminStatus.textContent = "Assets opslaan...";
   try {
-    const payload = await putBin(TABS_BIN_ID, TABS_CACHE_KEY, cleaned);
+    const payload = await putBin(ASSETS_BIN_ID, ASSETS_CACHE_KEY, cleaned);
     const raw = extractArray(payload);
-    items = raw.map((item, i) => normalizeItem(item, i));
-    draftTabs = items.map((item) => ({
-      name: item.name,
-      dataText: dataToText(item.data)
+    assets = raw.map((item, i) => normalizeAsset(item, i));
+    draftAssets = assets.map((a) => ({
+      id: a.id,
+      label: a.label,
+      dataText: dataToText(a.data)
     }));
-    activeIndex = items.length ? 0 : ADMIN_TAB_ID;
+    activeIndex = assets.length ? 0 : PORTFOLIO_TAB_ID;
     renderTabs();
     renderPanel();
-    renderTabsEditor();
-    tabsAdminStatus.textContent = "Tabbladen opgeslagen naar JSONBin.";
+    renderAssetsEditor();
+    populateTradeSelects();
+    assetsAdminStatus.textContent = "Assets opgeslagen naar JSONBin.";
   } catch (err) {
-    tabsAdminStatus.textContent = `Opslaan mislukt (${err.message}).`;
+    assetsAdminStatus.textContent = `Opslaan mislukt (${err.message}).`;
   } finally {
-    saveTabsBtn.disabled = false;
+    saveAssetsBtn.disabled = false;
+  }
+});
+
+repriceAllBtn.addEventListener("click", async () => {
+  if (!assets.length) {
+    assetsAdminStatus.textContent = "Geen assets om te herprijzen.";
+    return;
+  }
+
+  repriceAllBtn.disabled = true;
+  assetsAdminStatus.textContent = "Herprijzen...";
+
+  try {
+    const updated = assets.map((a) => {
+      const last = getLastPrice(a) ?? 100;
+      const delta = Math.random() * 40 - 20; // -20 .. +20
+      let next = last + delta;
+      if (next < 0.01) next = 0.01;
+      next = Math.round(next * 100) / 100;
+      return {
+        id: a.id,
+        label: a.label,
+        data: [...a.data, next]
+      };
+    });
+
+    const payload = await putBin(ASSETS_BIN_ID, ASSETS_CACHE_KEY, updated);
+    const raw = extractArray(payload);
+    assets = raw.map((item, i) => normalizeAsset(item, i));
+    draftAssets = assets.map((a) => ({
+      id: a.id,
+      label: a.label,
+      dataText: dataToText(a.data)
+    }));
+
+    renderTabs();
+    renderPanel();
+    renderAssetsEditor();
+    populateTradeSelects();
+    updateTradePreview();
+    assetsAdminStatus.textContent = "Alle assets herprijsd en opgeslagen.";
+  } catch (err) {
+    assetsAdminStatus.textContent = `Herprijzen mislukt (${err.message}).`;
+  } finally {
+    repriceAllBtn.disabled = false;
   }
 });
 
@@ -734,9 +1123,14 @@ addUserBtn.addEventListener("click", () => {
     return;
   }
 
-  users.push({ username: name, active: true });
+  users.push({
+    username: name,
+    active: true,
+    balances: { EUR: 0 }
+  });
   newUsernameInput.value = "";
   renderUsersList();
+  populateTradeSelects();
   usersAdminStatus.textContent = "Toegevoegd aan concept — klik op 'Gebruikers opslaan'.";
 });
 
@@ -744,9 +1138,18 @@ saveUsersBtn.addEventListener("click", async () => {
   saveUsersBtn.disabled = true;
   usersAdminStatus.textContent = "Gebruikers opslaan...";
   try {
-    const payload = await putBin(USERS_BIN_ID, USERS_CACHE_KEY, { users });
+    const body = {
+      users: users.map((u) => ({
+        username: u.username,
+        active: u.active,
+        balances: u.balances || { EUR: 0 }
+      }))
+    };
+    const payload = await putBin(USERS_BIN_ID, USERS_CACHE_KEY, body);
     users = extractUsers(payload);
     renderUsersList();
+    populateTradeSelects();
+    updatePortfolioSummary();
     usersAdminStatus.textContent = "Gebruikers opgeslagen naar JSONBin.";
   } catch (err) {
     usersAdminStatus.textContent = `Opslaan mislukt (${err.message}).`;
@@ -755,10 +1158,96 @@ saveUsersBtn.addEventListener("click", async () => {
   }
 });
 
+// Trade execution
+function onTradeInputChange() {
+  updateTradePreview();
+}
+tradeUserSelect?.addEventListener("change", onTradeInputChange);
+tradeAssetSelect?.addEventListener("change", onTradeInputChange);
+tradeSideSelect?.addEventListener("change", onTradeInputChange);
+tradeQtyInput?.addEventListener("input", onTradeInputChange);
+
+executeTradeBtn?.addEventListener("click", async () => {
+  const username = tradeUserSelect?.value;
+  const assetId = tradeAssetSelect?.value;
+  const side = tradeSideSelect?.value || "buy";
+  const qty = Math.floor(Number(tradeQtyInput?.value) || 0);
+
+  if (!username || !assetId || qty <= 0) {
+    tradeAdminStatus.textContent = "Vul alle velden correct in (aantal > 0).";
+    return;
+  }
+
+  const userIdx = users.findIndex((u) => u.username === username);
+  const asset = assets.find((a) => a.id === assetId);
+  if (userIdx < 0 || !asset) {
+    tradeAdminStatus.textContent = "Gebruiker of asset niet gevonden.";
+    return;
+  }
+
+  const price = getLastPrice(asset);
+  if (price == null) {
+    tradeAdminStatus.textContent = "Asset heeft geen prijs.";
+    return;
+  }
+
+  const user = users[userIdx];
+  const cost = qty * price;
+  const eur = getHolding(user, "EUR");
+  const held = getHolding(user, assetId);
+
+  if (side === "buy") {
+    if (eur < cost) {
+      tradeAdminStatus.textContent = `Onvoldoende EUR (nodig: ${formatNumber(cost)}, beschikbaar: ${formatNumber(eur)}).`;
+      return;
+    }
+    user.balances.EUR = Math.floor(eur - cost);
+    user.balances[assetId] = held + qty;
+  } else {
+    if (held < qty) {
+      tradeAdminStatus.textContent = `Onvoldoende bezit (nodig: ${qty}, beschikbaar: ${held}).`;
+      return;
+    }
+    user.balances[assetId] = held - qty;
+    user.balances.EUR = Math.floor(eur + cost);
+  }
+
+  executeTradeBtn.disabled = true;
+  tradeAdminStatus.textContent = "Trade opslaan...";
+  try {
+    const body = {
+      users: users.map((u) => ({
+        username: u.username,
+        active: u.active,
+        balances: u.balances || { EUR: 0 }
+      }))
+    };
+    const payload = await putBin(USERS_BIN_ID, USERS_CACHE_KEY, body);
+    users = extractUsers(payload);
+    renderUsersList();
+    populateTradeSelects();
+    updatePortfolioSummary();
+    updateTradePreview();
+    if (activeIndex !== ADMIN_TAB_ID) renderPanel();
+    tradeAdminStatus.textContent = side === "buy"
+      ? `Gekocht: ${qty} × ${asset.label} voor ${formatNumber(cost)} EUR.`
+      : `Verkocht: ${qty} × ${asset.label} voor ${formatNumber(cost)} EUR.`;
+    tradeQtyInput.value = "";
+  } catch (err) {
+    // rollback in memory is hard; just report
+    tradeAdminStatus.textContent = `Opslaan mislukt (${err.message}).`;
+  } finally {
+    executeTradeBtn.disabled = false;
+  }
+});
+
 themeBtn.addEventListener("click", toggleTheme);
 loginThemeBtn.addEventListener("click", toggleTheme);
 refreshBtn.addEventListener("click", () => loadAllData(true));
 
+// ── Boot ─────────────────────────────────────────────────────────
+
+applySeasonalTheme();
 syncThemeButtons();
 syncPasscodeField();
 
