@@ -282,6 +282,72 @@ function getLastPrice(asset) {
   return Math.round(asset.data[asset.data.length - 1]);
 }
 
+/**
+ * Trend-aware next price.
+ * - Looks at the streak of consecutive up/down moves at the end of the series.
+ * - Biases the new delta in the current trend direction.
+ * - The longer the streak, the higher the chance the trend reverses.
+ * - Delta still roughly in [-20, +20], result never below 0.
+ */
+function computeNextPrice(data) {
+  const series = Array.isArray(data) ? data : [];
+  const last = series.length ? Math.round(series[series.length - 1]) : 100;
+
+  // Pure random when we have no history to read a trend from
+  if (series.length < 2) {
+    let next = Math.round(last + (Math.random() * 40 - 20));
+    return next < 0 ? 0 : next;
+  }
+
+  // Streak of same-direction moves ending at the latest point
+  let trendDir = 0; // +1 up, -1 down
+  let streak = 0;
+  for (let i = series.length - 1; i >= 1; i--) {
+    const d = series[i] - series[i - 1];
+    const s = Math.sign(d);
+    if (s === 0) break;
+    if (trendDir === 0) trendDir = s;
+    if (s === trendDir) streak += 1;
+    else break;
+  }
+
+  // Soft momentum from last few deltas (helps when streak is short)
+  const lookback = Math.min(5, series.length - 1);
+  let momentum = 0;
+  for (let i = series.length - lookback; i < series.length; i++) {
+    momentum += series[i] - series[i - 1];
+  }
+  if (trendDir === 0 && momentum !== 0) {
+    trendDir = Math.sign(momentum);
+    streak = 1;
+  }
+
+  // P(reverse) grows with streak: ~20% at 1, ~32% at 2, … capped ~70%
+  const pReverse = Math.min(0.18 + streak * 0.12, 0.7);
+  const reverse = trendDir !== 0 && Math.random() < pReverse;
+  const preferDir = reverse ? -trendDir : trendDir;
+
+  let delta;
+  if (preferDir === 0) {
+    delta = Math.random() * 40 - 20;
+  } else if (Math.random() < 0.72) {
+    // Preferred half of the range
+    delta = preferDir > 0 ? Math.random() * 20 : -Math.random() * 20;
+  } else {
+    // Occasional counter-move even when continuing
+    delta = preferDir > 0 ? -Math.random() * 20 : Math.random() * 20;
+  }
+
+  // Mild size boost when continuing a young streak (momentum feel)
+  if (!reverse && streak >= 2 && streak <= 4 && preferDir !== 0) {
+    delta *= 1.15;
+  }
+
+  let next = Math.round(last + delta);
+  if (next < 0) next = 0;
+  return next;
+}
+
 function getCurrentUserRecord() {
   if (!currentSession) return null;
   return users.find((u) => u.username === currentSession.username) || null;
@@ -1210,14 +1276,11 @@ repriceAllBtn.addEventListener("click", async () => {
 
   try {
     const updated = assets.map((a) => {
-      const last = getLastPrice(a) ?? 100;
-      const delta = Math.random() * 40 - 20;
-      let next = Math.round(last + delta);
-      if (next < 0) next = 0;
+      const next = computeNextPrice(a.data || []);
       return {
         id: a.id,
         label: a.label,
-        data: [...a.data, next]
+        data: [...(a.data || []), next]
       };
     });
 
