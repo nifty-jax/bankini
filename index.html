@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Mini Dashboard</title>
+  <title>Bankini</title>
   <script>
     (function () {
       const saved = localStorage.getItem("dashboard_theme");
@@ -11,9 +11,7 @@
       const theme = saved === "light" || saved === "dark" ? saved : (prefersDark ? "dark" : "light");
       document.documentElement.dataset.theme = theme;
 
-      // Seasonal theme (Christmas in December)
-      const month = new Date().getMonth();
-      if (month === 11) {
+      if (new Date().getMonth() === 11) {
         document.documentElement.dataset.season = "christmas";
       }
     })();
@@ -22,13 +20,12 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
 </head>
 <body>
-  <!-- Subtle snow layer for Christmas season -->
   <div class="snow-layer" aria-hidden="true"></div>
 
   <section class="login-wrap" id="loginView">
     <div class="card login-card">
       <div class="login-top">
-        <h1>Welkom <span class="season-emoji" aria-hidden="true"></span></h1>
+        <h1>Bankini <span class="season-emoji" aria-hidden="true"></span></h1>
         <button class="theme-btn" id="loginThemeBtn" type="button" aria-pressed="false">Donker</button>
       </div>
       <p class="status">
@@ -38,7 +35,7 @@
       <form id="loginForm" class="login-form">
         <label class="field">
           <span>Gebruikersnaam</span>
-          <input id="usernameInput" type="text" required autocomplete="username" placeholder="bijv. jefke of admin" />
+          <input id="usernameInput" type="text" required autocomplete="username" placeholder="bijv. mama of admin" />
         </label>
 
         <label class="field" id="passcodeField">
@@ -56,12 +53,12 @@
   <div class="app-shell" id="dashboardView" hidden>
     <aside>
       <div class="brand-row">
-        <div class="brand">Dashboard <span class="season-emoji" aria-hidden="true"></span></div>
+        <div class="brand">Bankini <span class="season-emoji" aria-hidden="true"></span></div>
         <button class="theme-btn" id="themeBtn" type="button" aria-pressed="false">Donker</button>
       </div>
       <div class="user-badge" id="userBadge">Ingelogd</div>
       <div class="portfolio-summary" id="portfolioSummary"></div>
-      <nav class="tabs" id="tabs" role="tablist" aria-label="Dashboard assets"></nav>
+      <nav class="tabs" id="tabs" role="tablist" aria-label="Bankini navigatie"></nav>
       <div class="sidebar-footer">
         <button class="refresh" id="refreshBtn" type="button">Ververs data</button>
         <button class="theme-btn" id="logoutBtn" type="button">Uitloggen</button>
@@ -70,7 +67,6 @@
     </aside>
 
     <main>
-      <!-- Regular data / chart panel -->
       <section class="card" id="panel" role="tabpanel">
         <h1 id="panelTitle">Bezig met laden...</h1>
         <div id="holdingInfo" class="holding-info" hidden></div>
@@ -80,7 +76,6 @@
         </div>
       </section>
 
-      <!-- Admin panel (shown via Admin tab) -->
       <section class="card admin-card" id="adminSection" hidden>
         <div class="admin-header">
           <h2>Adminbeheer</h2>
@@ -90,9 +85,9 @@
           Write-key ontgrendeld vanuit versleutelde configuratie (alleen in geheugen).
         </p>
 
-        <div class="admin-block">
-          <h3>Assets (id + label + prijsreeks)</h3>
-          <p class="status">Elke rij: stabiele id (sleutel voor balances), zichtbaar label, en data als kommagescheiden getallen.</p>
+        <div class="admin-block" id="adminAssetsBlock" hidden>
+          <h3>Assets</h3>
+          <p class="status">Elke rij: stabiele id (sleutel voor balances), zichtbaar label, en data als kommagescheiden gehele getallen.</p>
           <div class="admin-list" id="assetsEditorList"></div>
           <div class="admin-actions">
             <button class="theme-btn" id="addAssetBtn" type="button">+ Asset</button>
@@ -102,17 +97,15 @@
           <div class="status" id="assetsAdminStatus"></div>
         </div>
 
-        <hr class="divider" />
-
-        <div class="admin-block">
-          <h3>Trade uitvoeren (namens gebruiker)</h3>
-          <p class="status">Koop of verkoop gebeurt tegen de laatste prijs van het asset. Alleen gehele aantallen.</p>
+        <div class="admin-block" id="adminTransactionsBlock" hidden>
+          <h3>Transacties</h3>
+          <p class="status">Koop/verkoop tegen de laatste prijs, of stort/neem EUR op. Alleen gehele bedragen/aantallen.</p>
           <div class="trade-form">
             <label class="field">
               <span>Gebruiker</span>
               <select id="tradeUserSelect"></select>
             </label>
-            <label class="field">
+            <label class="field" id="tradeAssetField">
               <span>Asset</span>
               <select id="tradeAssetSelect"></select>
             </label>
@@ -121,24 +114,24 @@
               <select id="tradeSideSelect">
                 <option value="buy">Kopen</option>
                 <option value="sell">Verkopen</option>
+                <option value="deposit">Storten (EUR)</option>
+                <option value="withdraw">Opnemen (EUR)</option>
               </select>
             </label>
             <label class="field">
-              <span>Aantal (geheel)</span>
+              <span id="tradeQtyLabel">Aantal (geheel)</span>
               <input id="tradeQtyInput" type="number" min="1" step="1" placeholder="bijv. 2" />
             </label>
           </div>
-          <div class="status trade-preview" id="tradePreview">Kies gebruiker, asset en aantal.</div>
+          <div class="status trade-preview" id="tradePreview">Kies gebruiker en bedrag/aantal.</div>
           <div class="admin-actions">
-            <button class="primary-btn" id="executeTradeBtn" type="button">Trade uitvoeren</button>
+            <button class="primary-btn" id="executeTradeBtn" type="button">Transactie uitvoeren</button>
           </div>
           <div class="status" id="tradeAdminStatus"></div>
         </div>
 
-        <hr class="divider" />
-
-        <div class="admin-block">
-          <h3>Gebruikersoverzicht (JSONBin)</h3>
+        <div class="admin-block" id="adminUsersBlock" hidden>
+          <h3>Gebruikers</h3>
           <div class="user-add-row">
             <input id="newUsernameInput" type="text" placeholder="Nieuwe gebruikersnaam" />
             <button class="theme-btn" id="addUserBtn" type="button">+ Gebruiker</button>

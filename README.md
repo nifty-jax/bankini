@@ -1,24 +1,25 @@
-# Mini Dashboard – Assets & Trading (Admin-mediated)
+# Bankini
 
-Client-side family dashboard that shows asset price charts and lets the admin execute buy/sell trades on behalf of users.
+Client-side family banking/asset dashboard. Users view prices and their portfolio; the admin executes all write operations (trades, deposits, withdrawals, asset management).
 
-## What’s new
+## Features
 
-- **Assets** (formerly “tabs”): each has a stable `id`, a display `label`, and a price history array.
-- **EUR** is pure cash (no chart). All other assets live in the assets JSONBin.
-- **User balances**: `{ EUR: number, [assetId]: number }` – whole numbers only.
-- **Trading**: only the admin can execute trades (security model unchanged). Users see their portfolio and holdings.
-- **Reprice all**: one button that adds a random delta (−20 … +20) to every asset’s last price and appends it.
-- **Christmas theme**: automatically active in December (snow + red accent + 🎅).
+- **Assets** with stable `id`, display `label`, and integer price history
+- **EUR** as pure cash (no chart)
+- **User balances**: whole numbers only (`{ EUR, [assetId]: qty }`)
+- **Admin-mediated transactions**: buy, sell, deposit EUR, withdraw EUR
+- **Reprice all**: random delta −20…+20, rounded to whole euros (min 1)
+- **Christmas theme** in December
+- **Split admin menu**: Assets · Transacties · Gebruikers (under an “Admin” section label)
 
 ## Files
 
-| File        | Role                                      |
-|-------------|-------------------------------------------|
-| `index.html`| Markup                                    |
-| `styles.css`| Light/dark + Christmas seasonal styles    |
-| `app.js`    | All application logic                     |
-| `config.js` | Your bin IDs + encrypted master key       |
+| File         | Role                                   |
+|--------------|----------------------------------------|
+| `index.html` | Markup                                 |
+| `styles.css` | Light/dark + Christmas styles          |
+| `app.js`     | Application logic                      |
+| `config.js`  | Bin IDs + encrypted master key         |
 
 ## Data shapes
 
@@ -31,7 +32,7 @@ Client-side family dashboard that shows asset price charts and lets the admin ex
 ]
 ```
 
-Legacy `{ "name": "…", "data": […] }` is still accepted and migrated (name → both id & label).
+All prices are whole euros.
 
 ### Users bin
 
@@ -51,31 +52,15 @@ Legacy `{ "name": "…", "data": […] }` is still accepted and migrated (name �
 }
 ```
 
-Set initial balances manually in the JSONBin. No deposit/withdraw UI.
-
-## How trading works (Option A)
-
-1. User logs in → sees portfolio summary (EUR + invested + total) and per-asset holdings.
-2. Admin opens the **Admin** tab → **Trade uitvoeren**.
-3. Select user, asset, buy/sell, whole quantity → preview → execute.
-4. Trade is applied at the **last price** of the asset and saved to the users bin.
-
-## Repricing
-
-Admin → **Herprijs alle assets**.  
-For each asset: `newPrice = max(0.01, lastPrice + random(-20, +20))` (rounded to 2 decimals), then append and save.
-
 ## Config
 
-Copy `config.js` and fill in:
+Fill in `config.js`:
 
-- `assetsBinId` (or legacy `tabsBinId`)
+- `assetsBinId`
 - `usersBinId`
-- `encryptedMasterKey` (same PBKDF2 + AES-GCM scheme as before)
+- `encryptedMasterKey`
 - `fixedAdminUsername` (default `"admin"`)
 
-## Security notes
+## Security
 
-- Only the admin ever holds the write key (decrypted into memory after password).
-- Regular users remain read-only against JSONBin.
-- Trades are therefore admin-mediated by design.
+Only the admin holds the write key (decrypted into memory after password). Regular users are read-only. All balance changes go through the admin **Transacties** screen.

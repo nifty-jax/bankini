@@ -1,6 +1,6 @@
 const cfg = window.DASHBOARD_CONFIG || {};
 
-const ASSETS_BIN_ID = cfg.assetsBinId || cfg.tabsBinId || "";
+const ASSETS_BIN_ID = cfg.assetsBinId || "";
 const USERS_BIN_ID = cfg.usersBinId || "";
 const FIXED_ADMIN_USERNAME = String(cfg.fixedAdminUsername || "admin").trim().toLowerCase();
 const ENCRYPTED_MASTER_KEY = cfg.encryptedMasterKey || {};
@@ -11,8 +11,10 @@ const USERS_CACHE_KEY = `jsonbin_users_${USERS_BIN_ID}`;
 const THEME_KEY = "dashboard_theme";
 const SESSION_KEY = `dashboard_session_${ASSETS_BIN_ID}`;
 
-const ADMIN_TAB_ID = "__admin__";
-const PORTFOLIO_TAB_ID = "__portfolio__";
+const VIEW_PORTFOLIO = "__portfolio__";
+const VIEW_ADMIN_ASSETS = "__admin_assets__";
+const VIEW_ADMIN_TRANSACTIONS = "__admin_transactions__";
+const VIEW_ADMIN_USERS = "__admin_users__";
 
 const loginView = document.getElementById("loginView");
 const dashboardView = document.getElementById("dashboardView");
@@ -40,6 +42,11 @@ const themeBtn = document.getElementById("themeBtn");
 const adminSection = document.getElementById("adminSection");
 const keyStateStatus = document.getElementById("keyStateStatus");
 const clearKeyBtn = document.getElementById("clearKeyBtn");
+
+const adminAssetsBlock = document.getElementById("adminAssetsBlock");
+const adminTransactionsBlock = document.getElementById("adminTransactionsBlock");
+const adminUsersBlock = document.getElementById("adminUsersBlock");
+
 const assetsEditorList = document.getElementById("assetsEditorList");
 const addAssetBtn = document.getElementById("addAssetBtn");
 const saveAssetsBtn = document.getElementById("saveAssetsBtn");
@@ -54,8 +61,10 @@ const usersAdminStatus = document.getElementById("usersAdminStatus");
 
 const tradeUserSelect = document.getElementById("tradeUserSelect");
 const tradeAssetSelect = document.getElementById("tradeAssetSelect");
+const tradeAssetField = document.getElementById("tradeAssetField");
 const tradeSideSelect = document.getElementById("tradeSideSelect");
 const tradeQtyInput = document.getElementById("tradeQtyInput");
+const tradeQtyLabel = document.getElementById("tradeQtyLabel");
 const tradePreview = document.getElementById("tradePreview");
 const executeTradeBtn = document.getElementById("executeTradeBtn");
 const tradeAdminStatus = document.getElementById("tradeAdminStatus");
@@ -66,7 +75,7 @@ let assets = [];
 let draftAssets = [];
 /** @type {{ username: string, active: boolean, balances: Record<string, number> }[]} */
 let users = [];
-/** activeIndex: number for data assets, or ADMIN_TAB_ID / PORTFOLIO_TAB_ID */
+/** activeIndex: number for data assets, or VIEW_* constants */
 let activeIndex = 0;
 let currentSession = null;
 let memoryWriteKey = "";
@@ -140,8 +149,7 @@ function syncKeyStatus() {
 }
 
 function isChristmasSeason() {
-  const month = new Date().getMonth(); // 0-based
-  return month === 11; // December
+  return new Date().getMonth() === 11;
 }
 
 function applySeasonalTheme() {
@@ -201,8 +209,6 @@ function extractArray(payload) {
   const record = payload?.record ?? payload;
   if (Array.isArray(record)) return record;
   if (Array.isArray(record?.assets)) return record.assets;
-  if (Array.isArray(record?.tabs)) return record.tabs;
-  if (Array.isArray(record?.widgets)) return record.widgets;
   return [];
 }
 
@@ -215,8 +221,8 @@ function extractUsers(payload) {
       const balances = {};
       if (u.balances && typeof u.balances === "object") {
         for (const [k, v] of Object.entries(u.balances)) {
-          const n = Number(v);
-          if (Number.isFinite(n)) balances[k] = Math.floor(n);
+          const n = Math.round(Number(v));
+          if (Number.isFinite(n)) balances[k] = n;
         }
       }
       if (balances.EUR === undefined) balances.EUR = 0;
@@ -228,35 +234,23 @@ function extractUsers(payload) {
     });
 }
 
-/**
- * Normalize any stored asset shape to { id, label, data: number[] }.
- * Supports legacy {name,data} / string and new {id,label,data}.
- */
 function normalizeAsset(item, index) {
-  if (typeof item === "string") {
-    const id = slugify(item) || `asset-${index + 1}`;
-    return { id, label: item, data: [] };
+  if (!item || typeof item !== "object") {
+    return { id: `asset-${index + 1}`, label: `Asset ${index + 1}`, data: [] };
   }
-  if (item && typeof item === "object") {
-    const label = String(
-      item.label ?? item.name ?? item.title ?? item.label ?? `Asset ${index + 1}`
-    ).trim() || `Asset ${index + 1}`;
 
-    let id = String(item.id ?? "").trim();
-    if (!id) {
-      id = slugify(label) || `asset-${index + 1}`;
-    }
+  const label = String(item.label ?? `Asset ${index + 1}`).trim() || `Asset ${index + 1}`;
+  let id = String(item.id ?? "").trim();
+  if (!id) id = slugify(label) || `asset-${index + 1}`;
 
-    let data = [];
-    if (Array.isArray(item.data)) {
-      data = item.data
-        .map((v) => Number(v))
-        .filter((n) => Number.isFinite(n));
-    }
-
-    return { id, label, data };
+  let data = [];
+  if (Array.isArray(item.data)) {
+    data = item.data
+      .map((v) => Math.round(Number(v)))
+      .filter((n) => Number.isFinite(n));
   }
-  return { id: `asset-${index + 1}`, label: `Asset ${index + 1}`, data: [] };
+
+  return { id, label, data };
 }
 
 function slugify(text) {
@@ -274,7 +268,7 @@ function parseDataText(text) {
     .split(/[,;\s]+/)
     .map((s) => s.trim())
     .filter(Boolean)
-    .map((s) => Number(s.replace(",", ".")))
+    .map((s) => Math.round(Number(s.replace(",", "."))))
     .filter((n) => Number.isFinite(n));
 }
 
@@ -284,7 +278,7 @@ function dataToText(arr) {
 
 function getLastPrice(asset) {
   if (!asset || !Array.isArray(asset.data) || !asset.data.length) return null;
-  return asset.data[asset.data.length - 1];
+  return Math.round(asset.data[asset.data.length - 1]);
 }
 
 function getCurrentUserRecord() {
@@ -295,7 +289,7 @@ function getCurrentUserRecord() {
 function getHolding(user, assetId) {
   if (!user?.balances) return 0;
   const v = Number(user.balances[assetId]);
-  return Number.isFinite(v) ? Math.floor(v) : 0;
+  return Number.isFinite(v) ? Math.round(v) : 0;
 }
 
 function calcPortfolioValue(user) {
@@ -311,17 +305,14 @@ function calcPortfolioValue(user) {
   }
   return {
     eur,
-    holdingsValue,
-    total: eur + holdingsValue
+    holdingsValue: Math.round(holdingsValue),
+    total: Math.round(eur + holdingsValue)
   };
 }
 
-function formatNumber(n, decimals = 2) {
+function formatNumber(n) {
   if (!Number.isFinite(n)) return "—";
-  return n.toLocaleString("nl-NL", {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals
-  });
+  return Math.round(n).toLocaleString("nl-NL");
 }
 
 async function fetchBin(binId, cacheKey, forceRefresh = false) {
@@ -419,7 +410,7 @@ function renderChart(asset) {
   }
 
   const last = data[data.length - 1];
-  bodyEl.textContent = `${data.length} datapunt${data.length === 1 ? "" : "en"} · Laatste prijs: ${formatNumber(last)}`;
+  bodyEl.textContent = `${data.length} datapunt${data.length === 1 ? "" : "en"} · Laatste prijs: ${formatNumber(last)} EUR`;
   chartWrap.hidden = false;
 
   const labels = data.map((_, i) => String(i + 1));
@@ -452,7 +443,7 @@ function renderChart(asset) {
           callbacks: {
             label(ctx) {
               const v = ctx.parsed.y;
-              return Number.isFinite(v) ? ` ${formatNumber(v)}` : "";
+              return Number.isFinite(v) ? ` ${formatNumber(v)} EUR` : "";
             }
           }
         }
@@ -465,7 +456,12 @@ function renderChart(asset) {
         },
         y: {
           title: { display: true, text: "Prijs (EUR)", color: colors.text },
-          ticks: { color: colors.text },
+          ticks: {
+            color: colors.text,
+            callback(value) {
+              return Math.round(value).toLocaleString("nl-NL");
+            }
+          },
           grid: { color: colors.grid },
           beginAtZero: false
         }
@@ -476,6 +472,12 @@ function renderChart(asset) {
 
 function updatePortfolioSummary() {
   if (!portfolioSummary) return;
+  if (currentSession?.role === "admin") {
+    portfolioSummary.textContent = "";
+    portfolioSummary.hidden = true;
+    return;
+  }
+  portfolioSummary.hidden = false;
   const user = getCurrentUserRecord();
   if (!user) {
     portfolioSummary.textContent = "";
@@ -491,15 +493,32 @@ function updatePortfolioSummary() {
   `;
 }
 
+function isAdminView(idx) {
+  return (
+    idx === VIEW_ADMIN_ASSETS ||
+    idx === VIEW_ADMIN_TRANSACTIONS ||
+    idx === VIEW_ADMIN_USERS
+  );
+}
+
 function showAdminView() {
   destroyChart();
   panelEl.hidden = true;
   adminSection.hidden = false;
-  renderAssetsEditor();
-  renderUsersList();
-  populateTradeSelects();
+
+  adminAssetsBlock.hidden = activeIndex !== VIEW_ADMIN_ASSETS;
+  adminTransactionsBlock.hidden = activeIndex !== VIEW_ADMIN_TRANSACTIONS;
+  adminUsersBlock.hidden = activeIndex !== VIEW_ADMIN_USERS;
+
+  if (activeIndex === VIEW_ADMIN_ASSETS) {
+    renderAssetsEditor();
+  } else if (activeIndex === VIEW_ADMIN_TRANSACTIONS) {
+    populateTradeSelects();
+    updateTradePreview();
+  } else if (activeIndex === VIEW_ADMIN_USERS) {
+    renderUsersList();
+  }
   syncKeyStatus();
-  updateTradePreview();
 }
 
 function showDataView() {
@@ -511,7 +530,7 @@ function renderPanel() {
   const oldError = panelEl.querySelector(".error");
   if (oldError) oldError.remove();
 
-  if (activeIndex === ADMIN_TAB_ID) {
+  if (isAdminView(activeIndex)) {
     showAdminView();
     return;
   }
@@ -519,7 +538,7 @@ function renderPanel() {
   showDataView();
   updatePortfolioSummary();
 
-  if (activeIndex === PORTFOLIO_TAB_ID) {
+  if (activeIndex === VIEW_PORTFOLIO) {
     renderPortfolioPanel();
     return;
   }
@@ -538,18 +557,22 @@ function renderPanel() {
   titleEl.textContent = current.label;
 
   const user = getCurrentUserRecord();
-  const qty = user ? getHolding(user, current.id) : 0;
-  const price = getLastPrice(current);
-  const value = price != null ? qty * price : null;
+  if (currentSession?.role === "admin" || !user) {
+    holdingInfoEl.hidden = true;
+  } else {
+    const qty = getHolding(user, current.id);
+    const price = getLastPrice(current);
+    const value = price != null ? qty * price : null;
 
-  holdingInfoEl.hidden = false;
-  holdingInfoEl.innerHTML = `
-    <div class="holding-row">
-      <span>Je bezit: <strong>${qty}</strong></span>
-      <span>Huidige prijs: <strong>${price != null ? formatNumber(price) : "—"}</strong></span>
-      <span>Waarde: <strong>${value != null ? formatNumber(value) : "—"}</strong></span>
-    </div>
-  `;
+    holdingInfoEl.hidden = false;
+    holdingInfoEl.innerHTML = `
+      <div class="holding-row">
+        <span>Je bezit: <strong>${qty}</strong></span>
+        <span>Huidige prijs: <strong>${price != null ? formatNumber(price) : "—"} EUR</strong></span>
+        <span>Waarde: <strong>${value != null ? formatNumber(value) : "—"} EUR</strong></span>
+      </div>
+    `;
+  }
 
   renderChart(current);
 }
@@ -567,7 +590,7 @@ function renderPortfolioPanel() {
   }
 
   titleEl.textContent = "Portefeuille";
-  const { eur, holdingsValue, total } = calcPortfolioValue(user);
+  const { eur, total } = calcPortfolioValue(user);
 
   let rows = `
     <div class="portfolio-table">
@@ -579,8 +602,8 @@ function renderPortfolioPanel() {
       </div>
       <div class="pt-row">
         <span>EUR (cash)</span>
-        <span>${formatNumber(eur, 0)}</span>
-        <span>1,00</span>
+        <span>${formatNumber(eur)}</span>
+        <span>1</span>
         <span>${formatNumber(eur)}</span>
       </div>
   `;
@@ -623,20 +646,7 @@ function escapeHtml(str) {
 
 function renderTabs() {
   tabsEl.innerHTML = "";
-
-  // Portfolio tab for everyone
-  const portBtn = document.createElement("button");
-  portBtn.type = "button";
-  portBtn.className = "tab";
-  portBtn.role = "tab";
-  portBtn.textContent = "Portefeuille";
-  portBtn.setAttribute("aria-selected", String(activeIndex === PORTFOLIO_TAB_ID));
-  portBtn.addEventListener("click", () => {
-    activeIndex = PORTFOLIO_TAB_ID;
-    renderTabs();
-    renderPanel();
-  });
-  tabsEl.appendChild(portBtn);
+  const isAdmin = currentSession?.role === "admin";
 
   assets.forEach((asset, index) => {
     const btn = document.createElement("button");
@@ -653,20 +663,53 @@ function renderTabs() {
     tabsEl.appendChild(btn);
   });
 
-  // Admin tab — only for admin role
-  if (currentSession?.role === "admin") {
-    const adminBtn = document.createElement("button");
-    adminBtn.type = "button";
-    adminBtn.className = "tab admin-tab";
-    adminBtn.role = "tab";
-    adminBtn.textContent = "Admin";
-    adminBtn.setAttribute("aria-selected", String(activeIndex === ADMIN_TAB_ID));
-    adminBtn.addEventListener("click", () => {
-      activeIndex = ADMIN_TAB_ID;
+  if (isAdmin) {
+    const sep = document.createElement("div");
+    sep.className = "nav-separator";
+    tabsEl.appendChild(sep);
+
+    const sectionLabel = document.createElement("div");
+    sectionLabel.className = "nav-section-label";
+    sectionLabel.textContent = "Admin";
+    tabsEl.appendChild(sectionLabel);
+
+    const adminItems = [
+      { id: VIEW_ADMIN_ASSETS, label: "Assets" },
+      { id: VIEW_ADMIN_TRANSACTIONS, label: "Transacties" },
+      { id: VIEW_ADMIN_USERS, label: "Gebruikers" }
+    ];
+
+    adminItems.forEach((item) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "tab admin-tab";
+      btn.role = "tab";
+      btn.textContent = item.label;
+      btn.setAttribute("aria-selected", String(activeIndex === item.id));
+      btn.addEventListener("click", () => {
+        activeIndex = item.id;
+        renderTabs();
+        renderPanel();
+      });
+      tabsEl.appendChild(btn);
+    });
+  } else {
+    const sep = document.createElement("div");
+    sep.className = "nav-separator";
+    tabsEl.appendChild(sep);
+
+    const portBtn = document.createElement("button");
+    portBtn.type = "button";
+    portBtn.className = "tab";
+    portBtn.role = "tab";
+    portBtn.textContent = "Portefeuille";
+    portBtn.setAttribute("aria-selected", String(activeIndex === VIEW_PORTFOLIO));
+    portBtn.addEventListener("click", () => {
+      activeIndex = VIEW_PORTFOLIO;
       renderTabs();
       renderPanel();
     });
-    tabsEl.appendChild(adminBtn);
+    tabsEl.appendChild(portBtn);
   }
 }
 
@@ -750,7 +793,7 @@ function renderUsersList() {
   if (!users.length) {
     const empty = document.createElement("div");
     empty.className = "status";
-    empty.textContent = "Geen gebruikers in JSONBin.";
+    empty.textContent = "Geen gebruikers.";
     usersListEl.appendChild(empty);
     return;
   }
@@ -761,7 +804,7 @@ function renderUsersList() {
 
     const nameEl = document.createElement("span");
     const eur = getHolding(user, "EUR");
-    nameEl.innerHTML = `${escapeHtml(user.username)}${user.active ? "" : " (inactief)"} <span class="muted">· EUR ${formatNumber(eur, 0)}</span>`;
+    nameEl.innerHTML = `${escapeHtml(user.username)}${user.active ? "" : " (inactief)"} <span class="muted">· EUR ${formatNumber(eur)}</span>`;
 
     const toggleBtn = document.createElement("button");
     toggleBtn.type = "button";
@@ -819,22 +862,62 @@ function populateTradeSelects() {
   }
 }
 
+function isCashSide(side) {
+  return side === "deposit" || side === "withdraw";
+}
+
+function updateTradeFormVisibility() {
+  const side = tradeSideSelect?.value || "buy";
+  const cash = isCashSide(side);
+  if (tradeAssetField) tradeAssetField.hidden = cash;
+  if (tradeQtyLabel) {
+    tradeQtyLabel.textContent = cash ? "Bedrag (EUR)" : "Aantal (geheel)";
+  }
+}
+
 function updateTradePreview() {
   if (!tradePreview) return;
   const username = tradeUserSelect?.value;
-  const assetId = tradeAssetSelect?.value;
   const side = tradeSideSelect?.value || "buy";
-  const qty = Math.floor(Number(tradeQtyInput?.value) || 0);
+  const qty = Math.round(Number(tradeQtyInput?.value) || 0);
 
-  if (!username || !assetId || qty <= 0) {
-    tradePreview.textContent = "Kies gebruiker, asset en een positief geheel aantal.";
+  updateTradeFormVisibility();
+
+  if (!username || qty <= 0) {
+    tradePreview.textContent = "Kies gebruiker en een positief geheel getal.";
     return;
   }
 
   const user = users.find((u) => u.username === username);
+  if (!user) {
+    tradePreview.textContent = "Gebruiker niet gevonden.";
+    return;
+  }
+
+  const eur = getHolding(user, "EUR");
+
+  if (side === "deposit") {
+    tradePreview.innerHTML = `
+      Storten <strong>${formatNumber(qty)}</strong> EUR.
+      Cash: ${formatNumber(eur)} → ${formatNumber(eur + qty)}.
+    `;
+    return;
+  }
+
+  if (side === "withdraw") {
+    const ok = eur >= qty;
+    tradePreview.innerHTML = `
+      Opnemen <strong>${formatNumber(qty)}</strong> EUR.
+      Cash: ${formatNumber(eur)} → ${formatNumber(eur - qty)}.
+      ${ok ? "" : '<span class="error-inline"> Onvoldoende EUR.</span>'}
+    `;
+    return;
+  }
+
+  const assetId = tradeAssetSelect?.value;
   const asset = assets.find((a) => a.id === assetId);
-  if (!user || !asset) {
-    tradePreview.textContent = "Gebruiker of asset niet gevonden.";
+  if (!asset) {
+    tradePreview.textContent = "Kies een asset.";
     return;
   }
 
@@ -845,13 +928,12 @@ function updateTradePreview() {
   }
 
   const cost = qty * price;
-  const eur = getHolding(user, "EUR");
   const held = getHolding(user, assetId);
 
   if (side === "buy") {
     const ok = eur >= cost;
     tradePreview.innerHTML = `
-      Koop <strong>${qty}</strong> × ${escapeHtml(asset.label)} @ ${formatNumber(price)}
+      Koop <strong>${qty}</strong> × ${escapeHtml(asset.label)} @ ${formatNumber(price)} EUR
       = <strong>${formatNumber(cost)}</strong> EUR.
       Cash: ${formatNumber(eur)} → ${formatNumber(eur - cost)}.
       ${ok ? "" : '<span class="error-inline"> Onvoldoende EUR.</span>'}
@@ -859,7 +941,7 @@ function updateTradePreview() {
   } else {
     const ok = held >= qty;
     tradePreview.innerHTML = `
-      Verkoop <strong>${qty}</strong> × ${escapeHtml(asset.label)} @ ${formatNumber(price)}
+      Verkoop <strong>${qty}</strong> × ${escapeHtml(asset.label)} @ ${formatNumber(price)} EUR
       = <strong>${formatNumber(cost)}</strong> EUR.
       Bezit: ${held} → ${held - qty}.
       ${ok ? "" : '<span class="error-inline"> Onvoldoende bezit.</span>'}
@@ -884,11 +966,14 @@ async function loadAllData(forceRefresh = false) {
     }));
     users = extractUsers(usersRes.payload);
 
-    if (activeIndex !== ADMIN_TAB_ID && activeIndex !== PORTFOLIO_TAB_ID) {
-      activeIndex = assets.length ? 0 : PORTFOLIO_TAB_ID;
+    if (!isAdminView(activeIndex) && activeIndex !== VIEW_PORTFOLIO) {
+      activeIndex = assets.length ? 0 : (currentSession?.role === "admin" ? VIEW_ADMIN_ASSETS : VIEW_PORTFOLIO);
     }
-    if (activeIndex === ADMIN_TAB_ID && currentSession?.role !== "admin") {
-      activeIndex = PORTFOLIO_TAB_ID;
+    if (isAdminView(activeIndex) && currentSession?.role !== "admin") {
+      activeIndex = VIEW_PORTFOLIO;
+    }
+    if (activeIndex === VIEW_PORTFOLIO && currentSession?.role === "admin") {
+      activeIndex = assets.length ? 0 : VIEW_ADMIN_ASSETS;
     }
 
     renderTabs();
@@ -934,7 +1019,9 @@ function showDashboard(session) {
   const isAdmin = session.role === "admin";
   if (!isAdmin) {
     memoryWriteKey = "";
-    if (activeIndex === ADMIN_TAB_ID) activeIndex = PORTFOLIO_TAB_ID;
+    if (isAdminView(activeIndex)) activeIndex = VIEW_PORTFOLIO;
+  } else {
+    if (activeIndex === VIEW_PORTFOLIO) activeIndex = VIEW_ADMIN_ASSETS;
   }
   syncKeyStatus();
   applySeasonalTheme();
@@ -1028,7 +1115,6 @@ saveAssetsBtn.addEventListener("click", async () => {
     })
     .filter((row) => row.id && row.label);
 
-  // ensure unique ids
   const seen = new Set();
   for (const row of cleaned) {
     if (seen.has(row.id)) {
@@ -1054,12 +1140,14 @@ saveAssetsBtn.addEventListener("click", async () => {
       label: a.label,
       dataText: dataToText(a.data)
     }));
-    activeIndex = assets.length ? 0 : PORTFOLIO_TAB_ID;
+    if (typeof activeIndex === "number") {
+      activeIndex = assets.length ? Math.min(activeIndex, assets.length - 1) : VIEW_ADMIN_ASSETS;
+    }
     renderTabs();
     renderPanel();
     renderAssetsEditor();
     populateTradeSelects();
-    assetsAdminStatus.textContent = "Assets opgeslagen naar JSONBin.";
+    assetsAdminStatus.textContent = "Assets opgeslagen.";
   } catch (err) {
     assetsAdminStatus.textContent = `Opslaan mislukt (${err.message}).`;
   } finally {
@@ -1079,10 +1167,9 @@ repriceAllBtn.addEventListener("click", async () => {
   try {
     const updated = assets.map((a) => {
       const last = getLastPrice(a) ?? 100;
-      const delta = Math.random() * 40 - 20; // -20 .. +20
-      let next = last + delta;
-      if (next < 0.01) next = 0.01;
-      next = Math.round(next * 100) / 100;
+      const delta = Math.random() * 40 - 20;
+      let next = Math.round(last + delta);
+      if (next < 1) next = 1;
       return {
         id: a.id,
         label: a.label,
@@ -1150,7 +1237,7 @@ saveUsersBtn.addEventListener("click", async () => {
     renderUsersList();
     populateTradeSelects();
     updatePortfolioSummary();
-    usersAdminStatus.textContent = "Gebruikers opgeslagen naar JSONBin.";
+    usersAdminStatus.textContent = "Gebruikers opgeslagen.";
   } catch (err) {
     usersAdminStatus.textContent = `Opslaan mislukt (${err.message}).`;
   } finally {
@@ -1158,7 +1245,6 @@ saveUsersBtn.addEventListener("click", async () => {
   }
 });
 
-// Trade execution
 function onTradeInputChange() {
   updateTradePreview();
 }
@@ -1169,51 +1255,65 @@ tradeQtyInput?.addEventListener("input", onTradeInputChange);
 
 executeTradeBtn?.addEventListener("click", async () => {
   const username = tradeUserSelect?.value;
-  const assetId = tradeAssetSelect?.value;
   const side = tradeSideSelect?.value || "buy";
-  const qty = Math.floor(Number(tradeQtyInput?.value) || 0);
+  const qty = Math.round(Number(tradeQtyInput?.value) || 0);
 
-  if (!username || !assetId || qty <= 0) {
-    tradeAdminStatus.textContent = "Vul alle velden correct in (aantal > 0).";
+  if (!username || qty <= 0) {
+    tradeAdminStatus.textContent = "Vul alle velden correct in (getal > 0).";
     return;
   }
 
   const userIdx = users.findIndex((u) => u.username === username);
-  const asset = assets.find((a) => a.id === assetId);
-  if (userIdx < 0 || !asset) {
-    tradeAdminStatus.textContent = "Gebruiker of asset niet gevonden.";
-    return;
-  }
-
-  const price = getLastPrice(asset);
-  if (price == null) {
-    tradeAdminStatus.textContent = "Asset heeft geen prijs.";
+  if (userIdx < 0) {
+    tradeAdminStatus.textContent = "Gebruiker niet gevonden.";
     return;
   }
 
   const user = users[userIdx];
-  const cost = qty * price;
   const eur = getHolding(user, "EUR");
-  const held = getHolding(user, assetId);
 
-  if (side === "buy") {
-    if (eur < cost) {
-      tradeAdminStatus.textContent = `Onvoldoende EUR (nodig: ${formatNumber(cost)}, beschikbaar: ${formatNumber(eur)}).`;
+  if (side === "deposit") {
+    user.balances.EUR = eur + qty;
+  } else if (side === "withdraw") {
+    if (eur < qty) {
+      tradeAdminStatus.textContent = `Onvoldoende EUR (nodig: ${formatNumber(qty)}, beschikbaar: ${formatNumber(eur)}).`;
       return;
     }
-    user.balances.EUR = Math.floor(eur - cost);
-    user.balances[assetId] = held + qty;
+    user.balances.EUR = eur - qty;
   } else {
-    if (held < qty) {
-      tradeAdminStatus.textContent = `Onvoldoende bezit (nodig: ${qty}, beschikbaar: ${held}).`;
+    const assetId = tradeAssetSelect?.value;
+    const asset = assets.find((a) => a.id === assetId);
+    if (!asset) {
+      tradeAdminStatus.textContent = "Asset niet gevonden.";
       return;
     }
-    user.balances[assetId] = held - qty;
-    user.balances.EUR = Math.floor(eur + cost);
+    const price = getLastPrice(asset);
+    if (price == null) {
+      tradeAdminStatus.textContent = "Asset heeft geen prijs.";
+      return;
+    }
+    const cost = qty * price;
+    const held = getHolding(user, assetId);
+
+    if (side === "buy") {
+      if (eur < cost) {
+        tradeAdminStatus.textContent = `Onvoldoende EUR (nodig: ${formatNumber(cost)}, beschikbaar: ${formatNumber(eur)}).`;
+        return;
+      }
+      user.balances.EUR = eur - cost;
+      user.balances[assetId] = held + qty;
+    } else {
+      if (held < qty) {
+        tradeAdminStatus.textContent = `Onvoldoende bezit (nodig: ${qty}, beschikbaar: ${held}).`;
+        return;
+      }
+      user.balances[assetId] = held - qty;
+      user.balances.EUR = eur + cost;
+    }
   }
 
   executeTradeBtn.disabled = true;
-  tradeAdminStatus.textContent = "Trade opslaan...";
+  tradeAdminStatus.textContent = "Transactie opslaan...";
   try {
     const body = {
       users: users.map((u) => ({
@@ -1228,13 +1328,17 @@ executeTradeBtn?.addEventListener("click", async () => {
     populateTradeSelects();
     updatePortfolioSummary();
     updateTradePreview();
-    if (activeIndex !== ADMIN_TAB_ID) renderPanel();
-    tradeAdminStatus.textContent = side === "buy"
-      ? `Gekocht: ${qty} × ${asset.label} voor ${formatNumber(cost)} EUR.`
-      : `Verkocht: ${qty} × ${asset.label} voor ${formatNumber(cost)} EUR.`;
+    if (!isAdminView(activeIndex)) renderPanel();
+
+    const messages = {
+      buy: "Koop uitgevoerd.",
+      sell: "Verkoop uitgevoerd.",
+      deposit: `Storting van ${formatNumber(qty)} EUR uitgevoerd.`,
+      withdraw: `Opname van ${formatNumber(qty)} EUR uitgevoerd.`
+    };
+    tradeAdminStatus.textContent = messages[side] || "Transactie uitgevoerd.";
     tradeQtyInput.value = "";
   } catch (err) {
-    // rollback in memory is hard; just report
     tradeAdminStatus.textContent = `Opslaan mislukt (${err.message}).`;
   } finally {
     executeTradeBtn.disabled = false;

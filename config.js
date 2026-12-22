@@ -1,5 +1,5 @@
 /**
- * Sample configuration for the Mini Dashboard.
+ * Configuration for Bankini.
  * Replace the placeholder values with your real JSONBin IDs and encrypted master key.
  *
  * assetsBinId  → JSONBin that stores the array of assets
@@ -24,11 +24,7 @@
  */
 window.DASHBOARD_CONFIG = {
   assetsBinId: "6b2a825727a63f3294d3e89d",
-  // legacy key still accepted for migration
-  tabsBinId: "6b2801e01b791d55a100f99c",
-
   usersBinId: "6b27fb251b791d55a100ee93",
-
   fixedAdminUsername: "admin",
 
   /**

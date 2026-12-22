@@ -45,11 +45,6 @@
   content: " 🎅";
 }
 
-:root[data-season="christmas"] .brand::after {
-  content: none;
-}
-
-/* Snow layer */
 .snow-layer {
   display: none;
   pointer-events: none;
@@ -223,7 +218,8 @@ aside {
   color: var(--accent);
 }
 
-.portfolio-summary:empty {
+.portfolio-summary:empty,
+.portfolio-summary[hidden] {
   display: none;
 }
 
@@ -257,11 +253,24 @@ aside {
   font-weight: 600;
 }
 
+.nav-separator {
+  height: 1px;
+  background: var(--border);
+  margin: 10px 0 6px;
+}
+
+.nav-section-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  padding: 4px 12px 2px;
+}
+
 .tab.admin-tab {
-  margin-top: 8px;
-  border-top: 1px solid var(--border);
-  padding-top: 14px;
-  border-radius: 0 0 8px 8px;
+  /* slight indent feel for admin items under the label */
+  padding-left: 16px;
 }
 
 .sidebar-footer {
@@ -336,12 +345,6 @@ main {
 .admin-block h3 {
   margin: 0 0 10px;
   font-size: 1.1rem;
-}
-
-.divider {
-  border: 0;
-  border-top: 1px solid var(--border);
-  margin: 22px 0;
 }
 
 .admin-list,
@@ -426,7 +429,6 @@ main {
   color: var(--text);
 }
 
-/* Portfolio table */
 .portfolio-table {
   display: flex;
   flex-direction: column;
